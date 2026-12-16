@@ -1,0 +1,55 @@
+Core improvements
+@@@Slash‑command support – prefix commands are no longer shown to users in Discord’s UI. Migrating to slash commands (or hybrid: keep prefix for text, add slash for visibility) will make your bot more discoverable. discord.js v14 makes this relatively straightforward, and you can keep the same execution logic.
+Centralised cooldowns – add per‑command and per‑user cooldowns to prevent spam. You already have requiredPermissions and a message‑spam detector; a cooldown map would fit naturally into your command handler.
+Global error handler & status channel – catch every unhandled rejection and log it to a private admin channel (or a webhook) so you see crashes even when not watching the console.
+@@@!reload command – hot‑reload a command or utility module without restarting the bot. Perfect for active development.
+
+🎵 Music
+@@@Volume control – !volume 50 to adjust playback gain on the fly (discord.js voice supports volume in the resource or via ffmpeg filters).
+@@@Seek – !seek 1:30 to jump to a timestamp in the current song.
+Now‑playing button row – replace the embed with a persistent message that has buttons (⏮️ ⏸️ ▶️ ⏭️ 🔁) so multiple users can control playback without sending commands.
+@@@Lyrics – !lyrics fetches and posts the lyrics of the current song (integrate a free API or use yt‑dlp’s subtitle extraction).
+
+📊 Statistics & logging
+Leaderboard command – !top messages / !top voice to display a paginated leaderboard, reusing your existing database keys.
+
+Per‑channel stats – track messages per channel and show them in a separate embed or as a field in the stats channel.
+
+Voice activity log – optional logging of who joined/left which voice channel in a designated text channel (like you do for durations, but real‑time).
+
+Export stats to CSV – a command that sends a CSV file with all user stats, useful for external processing.
+
+👥 Community & engagement
+Role management through reactions – !reactionrole sets up a message where clicking a reaction assigns/removes a role (self‑service). Your setdefaultrole and role‑creation logic already lays the groundwork.
+
+Polls – !poll "Question" Option1 Option2 ... that posts an embed with numbered reactions for voting.
+
+Giveaways – time‑limited giveaways with a winner picker (requires some persistent state, which you already handle well in JSON/DB).
+
+Level system – extend your message counter to assign XP and level‑up roles automatically. It’s a natural extension of the stats tracking you already have.
+
+🔧 Developer quality‑of‑life
+Configuration validation – on startup, check that all required config keys have valid values and log warnings for misconfigurations.
+
+TypeScript or JSDoc – adding JSDoc comments to your utilities would make the code more self‑documenting and easier to navigate as it grows.
+
+Unit tests – not critical for a hobby bot, but even a few tests on database.js or musicManager.js would catch regressions when you refactor.
+
+Docker support – containerising the bot makes deployment and environment consistency trivial, especially with FFmpeg and yt‑dlp dependencies.
+
+🧹 Maintenance & moderation
+!warn / !infractions commands – you already have an automated warn system; adding a manual warn command and a way to view a user’s history would make moderation more flexible.
+
+!slowmode – temporarily set slowmode in a channel (Discord API supports it), useful for calming down spam without manual intervention.
+
+!lock / !unlock – disable SendMessages for @everyone in a channel instantly, useful during raids.
+
+Audit‑log mirror – listen to Discord’s guild audit log events (requires the VIEW_AUDIT_LOG permission) and post summaries to a log channel.
+
+🌐 Multi‑server / growth
+Per‑server command disabling – let admins disable specific commands in their server via config (your existing config.js can store a disabledCommands array per guild).
+
+Global ban / unban – if you own multiple servers, a way to ban a user from all of them at once.
+
+Web dashboard – a simple Express server that serves a configuration panel for non‑technical admins. This is a big step but very rewarding.
+
