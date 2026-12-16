@@ -15,7 +15,7 @@ if (process.env.https_proxy || process.env.HTTPS_PROXY) {
   wsModule.WebSocket = ProxiedWebSocket;
   globalThis.WebSocket = ProxiedWebSocket;
 }
-const { Client, GatewayIntentBits, Collection } = require('discord.js');
+const { Client, GatewayIntentBits, Collection, Partials } = require('discord.js');
 const { REST, Routes } = require('discord.js');
 const { createLogger } = require('./utils/logger');
 const logger = createLogger('CORE');
@@ -28,7 +28,9 @@ const client = new Client({
     GatewayIntentBits.MessageContent,
     GatewayIntentBits.GuildMembers,
     GatewayIntentBits.GuildVoiceStates,
+    GatewayIntentBits.GuildMessageReactions,
   ],
+  partials: [Partials.Message, Partials.Reaction, Partials.User],
 });
 
 client.commands = new Collection();
@@ -121,6 +123,7 @@ client.on('interactionCreate', async interaction => {
     await command.execute(interaction);
   } catch (error) {
     logger.error(`Slash command error (${interaction.commandName}):`, error);
+    require('./utils/analytics').logEvent('command_error', { guildId: interaction.guildId, userId: interaction.user.id, meta: { command: interaction.commandName, error_class: error?.constructor?.name || 'Error' } });
     const reply = { content: '❌ An error occurred.', ephemeral: true };
     if (interaction.replied || interaction.deferred) {
       await interaction.followUp(reply);

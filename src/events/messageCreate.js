@@ -2,6 +2,7 @@
 const { createLogger } = require('../utils/logger');
 const { incrementEntry } = require('../utils/database');
 const { moderateMessage } = require('../utils/moderation');
+const { logEvent } = require('../utils/analytics');
 const logger = createLogger('EVENT:messageCreate');
 
 module.exports = {
@@ -12,6 +13,16 @@ module.exports = {
     // Track message count
     try {
       incrementEntry(`msg_${message.guild.id}`, message.guild.id, message.author.id, 1);
+      logEvent('message', { guildId: message.guild.id, userId: message.author.id, channelId: message.channel.id });
+      if (message.reference?.messageId) {
+        const ref = await message.fetchReference().catch(() => null);
+        if (ref && !ref.author.bot) logEvent('reply', { guildId: message.guild.id, userId: message.author.id, channelId: message.channel.id, targetId: ref.author.id });
+      }
+      for (const mentioned of message.mentions.users.values()) {
+        if (!mentioned.bot && mentioned.id !== message.author.id) {
+          logEvent('mention', { guildId: message.guild.id, userId: message.author.id, channelId: message.channel.id, targetId: mentioned.id });
+        }
+      }
       // In messageCreate.js, after incrementEntry(`msg_${message.guild.id}`...)
       const { addMessage, conditionalUpdate } = require('../utils/statsUpdater');
       if (addMessage(message.guild.id)) {
@@ -45,6 +56,7 @@ module.exports = {
       await command.execute(message, args);
     } catch (error) {
       logger.error(`Error executing "${commandName}":`, error);
+      logEvent('command_error', { guildId: message.guild.id, userId: message.author.id, meta: { command: commandName, error_class: error?.constructor?.name || 'Error' } });
       await message.channel.send('❌ There was an error executing that command!');
     }
   },

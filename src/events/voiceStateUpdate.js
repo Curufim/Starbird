@@ -3,6 +3,8 @@ const { createLogger } = require('../utils/logger');
 const config = require('../utils/config');
 const { incrementEntry, setVoiceSession, getVoiceSession, deleteVoiceSession } = require('../utils/database');
 const { addVoiceTime, conditionalUpdate } = require('../utils/statsUpdater');
+const analytics = require('../utils/analytics');
+const streamStarts = new Map();
 const logger = createLogger('EVENT:voiceStateUpdate');
 
 const voiceSessions = new Map();
@@ -91,14 +93,35 @@ module.exports = {
       } catch (err) { logger.error(`Falante error: ${err}`); }
     }
 
+    // Analytics: sessions, moves, streams
+    if (!oldState.channelId && newState.channelId) {
+      analytics.voiceJoin(guildId, userId, newState.channelId);
+      analytics.logEvent('voice_join', { guildId, userId, channelId: newState.channelId });
+    } else if (oldState.channelId && newState.channelId && oldState.channelId !== newState.channelId) {
+      analytics.voiceLeave(guildId, userId);
+      analytics.voiceJoin(guildId, userId, newState.channelId);
+      analytics.logEvent('voice_move', { guildId, userId, channelId: newState.channelId, meta: { from: oldState.channelId } });
+    }
+    if (!oldState.streaming && newState.streaming) {
+      streamStarts.set(`${guildId}-${userId}`, Date.now());
+      analytics.logEvent('stream_start', { guildId, userId, channelId: newState.channelId });
+    } else if (oldState.streaming && !newState.streaming) {
+      const started = streamStarts.get(`${guildId}-${userId}`);
+      streamStarts.delete(`${guildId}-${userId}`);
+      if (started) analytics.voiceStreamed(guildId, userId, Date.now() - started);
+      analytics.logEvent('stream_stop', { guildId, userId, channelId: oldState.channelId });
+    }
+
     if (!oldState.channelId && newState.channelId) {
       await startSession(guildId, userId);
     } else if (oldState.channelId && !newState.channelId) {
+      analytics.voiceLeave(guildId, userId);
       const startTime = await endSession(guildId, userId);
       if (startTime) {
         await sendDurationMessage(guild, member, startTime);
         const durationMs = Date.now() - startTime;
         try { incrementEntry(`voice_${guildId}`, guildId, userId, durationMs); } catch { }
+        analytics.logEvent('voice_leave', { guildId, userId, channelId: oldState.channelId, value: durationMs });
         // Event‑driven stats update
         if (addVoiceTime(guildId, durationMs)) {
           conditionalUpdate(guild).catch(() => { });

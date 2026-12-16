@@ -1,6 +1,7 @@
 // src/utils/statsUpdater.js
 const config = require('./config');
 const { getAllEntries } = require('./database');
+const { db } = require('./db');
 const { createLogger } = require('./logger');
 const logger = createLogger('STATS_UPDATER');
 
@@ -54,26 +55,50 @@ async function updateStatsEmbed(guild) {
     const channel = guild.channels.cache.get(channelId);
     if (!channel) return;
 
-    const allEntries = loadAllEntries();
-    const guildEntries = allEntries.filter(e => e.guildId === guild.id);
-    const msgEntries = guildEntries.filter(e => e.key === `msg_${guild.id}`);
-    const voiceEntries = guildEntries.filter(e => e.key === `voice_${guild.id}`);
-
-    // --- Music playback time ---
-    const musicEntries = guildEntries.filter(e => e.key === `music_${guild.id}`);
-    let totalMusicMs = 0;
-    for (const entry of musicEntries) {
-      totalMusicMs += Number(entry.value) || 0;
-    }
-
+    // Totals = baseline counters + events since baseline (docs/analytics-design.md).
+    // Falls back to legacy counter entries before the baseline migration runs.
     const statsMap = new Map();
-    for (const entry of msgEntries) {
-      statsMap.set(entry.userid, { messages: Number(entry.value) || 0, voiceMs: 0 });
-    }
-    for (const entry of voiceEntries) {
-      const existing = statsMap.get(entry.userid) || { messages: 0, voiceMs: 0 };
-      existing.voiceMs = Number(entry.value) || 0;
-      statsMap.set(entry.userid, existing);
+    let totalMusicMs = 0;
+    const hasBaseline = db.prepare(
+      'SELECT COUNT(*) AS n FROM baseline_counters WHERE guild_id = ?').get(guild.id).n > 0;
+    if (hasBaseline) {
+      const add = (userId, field, amount) => {
+        const cur = statsMap.get(userId) || { messages: 0, voiceMs: 0 };
+        cur[field] += amount;
+        statsMap.set(userId, cur);
+      };
+      for (const r of db.prepare(
+        'SELECT user_id, metric, value FROM baseline_counters WHERE guild_id = ?').all(guild.id)) {
+        if (r.metric === 'messages') add(r.user_id, 'messages', r.value);
+        else if (r.metric === 'voice_ms') add(r.user_id, 'voiceMs', r.value);
+        else if (r.metric === 'music_ms') totalMusicMs += r.value;
+      }
+      for (const r of db.prepare(`
+        SELECT user_id, COUNT(*) AS n FROM events
+        WHERE guild_id = ? AND type = 'message' GROUP BY user_id`).all(guild.id)) {
+        add(r.user_id, 'messages', r.n);
+      }
+      for (const r of db.prepare(`
+        SELECT user_id, COALESCE(SUM(value),0) AS ms FROM events
+        WHERE guild_id = ? AND type = 'voice_leave' GROUP BY user_id`).all(guild.id)) {
+        add(r.user_id, 'voiceMs', r.ms);
+      }
+      totalMusicMs += db.prepare(`
+        SELECT COALESCE(SUM(value),0) AS ms FROM events
+        WHERE guild_id = ? AND type = 'music_played'`).get(guild.id).ms;
+    } else {
+      const guildEntries = loadAllEntries().filter(e => e.guildId === guild.id);
+      for (const entry of guildEntries.filter(e => e.key === `msg_${guild.id}`)) {
+        statsMap.set(entry.userid, { messages: Number(entry.value) || 0, voiceMs: 0 });
+      }
+      for (const entry of guildEntries.filter(e => e.key === `voice_${guild.id}`)) {
+        const existing = statsMap.get(entry.userid) || { messages: 0, voiceMs: 0 };
+        existing.voiceMs = Number(entry.value) || 0;
+        statsMap.set(entry.userid, existing);
+      }
+      for (const entry of guildEntries.filter(e => e.key === `music_${guild.id}`)) {
+        totalMusicMs += Number(entry.value) || 0;
+      }
     }
 
     let embed;
@@ -125,7 +150,7 @@ async function updateStatsEmbed(guild) {
           deceased = 1;
         }
 
-        if (displayName > USER_COL_WIDTH) { //Slice the string to fit inside the user name row size
+        if (displayName.length > USER_COL_WIDTH) { //Slice the string to fit inside the user name row size
           displayName = displayName.slice(0, USER_COL_WIDTH);
         }
 

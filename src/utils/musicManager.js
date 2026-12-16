@@ -9,6 +9,7 @@ const fs = require('fs');
 const { search, downloadAudio, getPlaylistVideos, getMixPlaylist } = require('./youtube');
 const { createLogger } = require('./logger');
 const { incrementEntry } = require('./database');
+const { logEvent } = require('./analytics');
 const logger = createLogger('MUSIC_MANAGER');
 
 // ---------- Simple promise‑based task queue ----------
@@ -113,6 +114,10 @@ async function _play(guild, voiceChannel, textChannel, query, member) {
   }
 
   state.queue.push(...videos);
+  for (const v of videos) {
+    logEvent('music_request', { guildId: guild.id, userId: member.id,
+      meta: { title: v.title || null, artist: v.author || v.artist || null, source: isPlaylist ? 'playlist' : 'search' } });
+  }
   logger.info(`[${guild.name}] Added ${videos.length} tracks.`);
 
   if (!state.player || state.player.state.status === AudioPlayerStatus.Idle) {
@@ -305,11 +310,18 @@ async function _handleIdle(guild, voiceChannel, audioFile, video) {
   }
 
   // Count music time
-  if (!state.skipRequested && state.currentlyPlaying?.duration) {
+  if (state.currentlyPlaying?.duration) {
     const durationMs = state.currentlyPlaying.duration * 1000;
-    try {
-      incrementEntry(`music_${guild.id}`, guild.id, 'server', durationMs);
-    } catch (err) { logger.error('Failed to increment music time:', err); }
+    if (!state.skipRequested) {
+      try {
+        incrementEntry(`music_${guild.id}`, guild.id, 'server', durationMs);
+      } catch (err) { logger.error('Failed to increment music time:', err); }
+    }
+    logEvent('music_played', { guildId: guild.id, userId: state.currentlyPlaying.requestedBy || null,
+      value: state.skipRequested ? 0 : durationMs,
+      meta: { title: state.currentlyPlaying.title || null,
+              artist: state.currentlyPlaying.author || state.currentlyPlaying.artist || null,
+              skipped: !!state.skipRequested } });
   }
   state.skipRequested = false;
 

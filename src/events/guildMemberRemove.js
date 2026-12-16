@@ -2,6 +2,7 @@ const { PermissionsBitField } = require('discord.js');
 const config = require('../utils/config');
 const { createLogger } = require('../utils/logger');
 const { deleteAutoRoleSession } = require('../utils/database');
+const { logEvent } = require('../utils/analytics');
 const logger = createLogger('EVENT:guildMemberRemove');
 
 module.exports = {
@@ -13,6 +14,8 @@ module.exports = {
 
     // In guildMemberRemove.js execute function, add:
     deleteAutoRoleSession(member.id, member.guild.id);
+    logEvent('member_leave', { guildId: member.guild.id, userId: member.id,
+      meta: { tenure_days: member.joinedTimestamp ? Math.floor((Date.now() - member.joinedTimestamp) / 86400000) : null } });
 
     const guild = member.guild;
     if (!guild.available || !guild.members.me) return;

@@ -95,6 +95,9 @@ module.exports = {
 
     // Daily birthday check at 9:00 UTC
     scheduleDaily(19, 0, () => checkBirthdays(client));
+    const analytics = require('../utils/analytics');
+    analytics.closeOrphanSessions();
+    scheduleDaily(7, 0, () => analytics.rollupYesterday()); // 04:00 America/Sao_Paulo
 
     // Channel cleanup at 9:05 UTC
     scheduleDaily(9, 5, async () => {

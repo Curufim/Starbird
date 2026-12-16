@@ -29,6 +29,34 @@ db.exec(`
     key   TEXT PRIMARY KEY,
     value TEXT
   );
+
+  CREATE TABLE IF NOT EXISTS events (
+    id INTEGER PRIMARY KEY, ts TEXT NOT NULL, guild_id TEXT NOT NULL,
+    user_id TEXT, channel_id TEXT, type TEXT NOT NULL,
+    value INTEGER, target_id TEXT, meta TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_events_guild_ts ON events (guild_id, ts);
+  CREATE INDEX IF NOT EXISTS idx_events_guild_type ON events (guild_id, type, ts);
+  CREATE INDEX IF NOT EXISTS idx_events_user ON events (guild_id, user_id, ts);
+  CREATE TABLE IF NOT EXISTS voice_sessions (
+    id INTEGER PRIMARY KEY, guild_id TEXT NOT NULL, user_id TEXT NOT NULL,
+    channel_id TEXT NOT NULL, started_at TEXT NOT NULL, ended_at TEXT,
+    streamed_ms INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE INDEX IF NOT EXISTS idx_voice_guild_time ON voice_sessions (guild_id, started_at);
+  CREATE TABLE IF NOT EXISTS daily_stats (
+    day TEXT NOT NULL, guild_id TEXT NOT NULL, user_id TEXT NOT NULL,
+    messages INTEGER NOT NULL DEFAULT 0, voice_ms INTEGER NOT NULL DEFAULT 0,
+    voice_sessions INTEGER NOT NULL DEFAULT 0,
+    reactions_given INTEGER NOT NULL DEFAULT 0,
+    reactions_received INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (day, guild_id, user_id)
+  );
+  CREATE TABLE IF NOT EXISTS baseline_counters (
+    guild_id TEXT NOT NULL, user_id TEXT NOT NULL, metric TEXT NOT NULL,
+    value INTEGER NOT NULL, as_of TEXT NOT NULL,
+    PRIMARY KEY (guild_id, user_id, metric)
+  );
 `);
 
 function encode(value) { return JSON.stringify(value === undefined ? null : value); }
