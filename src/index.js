@@ -9,7 +9,11 @@ if (process.env.https_proxy || process.env.HTTPS_PROXY) {
   const agent = new HttpsProxyAgent(process.env.https_proxy || process.env.HTTPS_PROXY);
   class ProxiedWebSocket extends wsModule.WebSocket {
     constructor(url, protocols, options) {
-      super(url, protocols, { ...options, agent });
+      // Gateway requires the proxy; voice endpoints fail TLS through it
+      // (EPROTO) and connect directly.
+      const host = new URL(url).hostname;
+      const useProxy = host.endsWith('discord.gg') || host === 'discord.com';
+      super(url, protocols, useProxy ? { ...options, agent } : options);
     }
   }
   wsModule.WebSocket = ProxiedWebSocket;
@@ -32,27 +36,6 @@ const client = new Client({
   ],
   partials: [Partials.Message, Partials.Reaction, Partials.User],
 });
-
-client.commands = new Collection();
-
-const commandsDir = path.join(__dirname, 'commands');
-if (fs.existsSync(commandsDir)) {
-  const folders = fs.readdirSync(commandsDir).filter(item => {
-    return fs.statSync(path.join(commandsDir, item)).isDirectory();
-  });
-
-  for (const folder of folders) {
-    const folderPath = path.join(commandsDir, folder);
-    const commandFiles = fs.readdirSync(folderPath).filter(file => file.endsWith('.js'));
-    for (const file of commandFiles) {
-      const command = require(`./commands/${folder}/${file}`);
-      client.commands.set(command.name, command);
-      logger.info(`Loaded command: ${command.name} (${folder})`);
-    }
-  }
-} else {
-  logger.warn('Commands directory not found.');
-}
 
 // Load events
 const eventsPath = path.join(__dirname, 'events');
@@ -94,6 +77,7 @@ if (fs.existsSync(slashCommandsPath)) {
     const commandFiles = fs.readdirSync(folderPath).filter(file => file.endsWith('.js'));
     for (const file of commandFiles) {
       const command = require(`./slashcommands/${folder}/${file}`);
+      command.category = folder;
       client.slashCommands.set(command.data.name, command);
       logger.info(`Loaded slash command: ${command.data.name} (${folder})`);
     }

@@ -15,36 +15,25 @@ module.exports = {
     // Use slash commands collection (set up in index.js)
     const commands = interaction.client.slashCommands;
 
-    const publicCmds = [];
-    const adminCmds = [];
-
-    // Separate commands by permission requirements
+    // Group by category; admin-only commands hidden from non-admins
+    const byCategory = new Map();
     for (const [name, cmd] of commands) {
       const cmdData = cmd.data;
       if (!cmdData) continue;
-
-      // Check if the command is admin‑only (has default member permissions set)
       const isAdminCmd = cmdData.default_member_permissions !== undefined;
-      const description = cmdData.description || 'No description';
-      const cmdText = `/${name} – ${description}`;
-
-      if (isAdminCmd) {
-        adminCmds.push(cmdText);
-      } else {
-        publicCmds.push(cmdText);
-      }
+      if (isAdminCmd && !isAdmin) continue;
+      const category = cmd.category || 'utility';
+      if (!byCategory.has(category)) byCategory.set(category, []);
+      byCategory.get(category).push(`/${name} – ${cmdData.description || 'No description'}`);
     }
 
-    // Build the full content
-    let content = '';
-    if (publicCmds.length > 0) {
-      content += '**Everyone Commands**\n';
-      content += publicCmds.join('\n');
-    }
-    if (adminCmds.length > 0 && isAdmin) {
-      if (publicCmds.length > 0) content += '\n\n';
-      content += '**Admin Commands**\n';
-      content += adminCmds.join('\n');
+    const order = ['utility', 'music', 'fun', 'control'];
+    let content = '**Meteion Commands** — all slash commands, type `/` to browse.\n';
+    for (const category of order) {
+      const list = byCategory.get(category);
+      if (!list?.length) continue;
+      content += `\n**${category[0].toUpperCase() + category.slice(1)}**\n`;
+      content += list.sort().join('\n') + '\n';
     }
     if (!content) content = 'No commands available.';
 

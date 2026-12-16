@@ -47,7 +47,7 @@ A full voice-channel player powered by yt-dlp and @discordjs/voice:
 ### 🎲 Fun
 - `/putin` — slowly load an important image...
 
-Every command exists in two forms: a slash command (`/play`) and a classic prefix command. 48 slash commands in total, across **control**, **music**, **utility**, and **fun** categories.
+All commands are slash commands (`/play`, `/help`, ...). 50 in total, across **control**, **music**, **utility**, and **fun** categories.
 
 ## 🚀 Running it
 
@@ -63,7 +63,6 @@ Create `src/.env` with your credentials:
 
 ```env
 TOKEN=your-discord-bot-token
-PREFIX=!
 GENIUS_TOKEN=your-genius-api-token
 ```
 
@@ -81,7 +80,6 @@ Per-server configuration and user data live in a SQLite database at `src/meteion
 ```
 src/
 ├── index.js            # entry point: loads commands, events, logs in
-├── commands/           # prefix commands (control / music / utility / fun)
 ├── slashcommands/      # slash commands, mirroring the same categories
 ├── events/             # gateway event handlers (joins, voice, invites…)
 └── utils/              # music manager, scheduler, moderation, stats, YouTube…
