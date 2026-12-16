@@ -38,6 +38,7 @@ A full voice-channel player powered by yt-dlp and @discordjs/voice:
 ### 🎂 Birthdays & utility
 - `/setbirthday`, `/birthdays`, `/nextbirthday`, `/deletebirthday` — remember everyone's birthday and congratulate them on the day
 - `/members`, `/name`, `/owner` — quick server and member info
+- **Analytics graphs** — `/statistics` (lifetime messages/voice per member), `/heatmap [YYYY-MM]` (monthly activity by day and hour), `/musicprofile [days]` (top artists and skip rates), rendered as PNG charts from the event log
 - `/note` — personal notes
 - `/settings` — view the server's current configuration
 - `/ping` — check the bot is alive
