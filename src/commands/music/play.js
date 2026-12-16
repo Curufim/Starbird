@@ -1,5 +1,5 @@
 // src/commands/music/play.js
-const { play, isPlaying, getGuildState } = require('../../utils/musicManager');
+const { play, isPlaying } = require('../../utils/musicManager');
 const { createLogger } = require('../../utils/logger');
 const logger = createLogger('COMMAND:play');
 

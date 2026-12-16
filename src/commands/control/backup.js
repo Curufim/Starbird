@@ -1,5 +1,4 @@
-const fs = require('fs');
-const path = require('path');
+const { exportDatabaseJson, exportConfigJson } = require('../../utils/db');
 const { createLogger } = require('../../utils/logger');
 const logger = createLogger('COMMAND:backup');
 
@@ -8,16 +7,10 @@ module.exports = {
     description: 'Manually send a backup of the database and config files.',
     requiredPermissions: ['ManageGuild'],
     async execute(message, args) {
-        const dbPath = path.join(process.cwd(), 'database.json');
-        const configPath = path.join(process.cwd(), 'config.json');
-
-        const files = [];
-        if (fs.existsSync(dbPath)) files.push(dbPath);
-        if (fs.existsSync(configPath)) files.push(configPath);
-
-        if (files.length === 0) {
-            return message.reply('📭 No backup files found.');
-        }
+        const files = [
+            { attachment: Buffer.from(JSON.stringify(exportDatabaseJson(), null, 2)), name: 'database.json' },
+            { attachment: Buffer.from(JSON.stringify(exportConfigJson(), null, 2)), name: 'config.json' },
+        ];
 
         try {
             await message.reply({

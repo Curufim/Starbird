@@ -1,5 +1,5 @@
 // src/slashcommands/control/settings.js
-const { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } = require('discord.js');
+const { SlashCommandBuilder, PermissionFlagsBits } = require('discord.js');
 const config = require('../../utils/config');
 const { createLogger } = require('../../utils/logger');
 const logger = createLogger('SLASH:settings');
@@ -49,11 +49,6 @@ module.exports = {
         {
           name: 'Birthday Channel',
           value: channelDisplay(config.get(`birthdayChannel_${guildId}`)),
-          inline: false,
-        },
-        {
-          name: 'Backup Channel',
-          value: channelDisplay(config.get(`backupChannel_${guildId}`)),
           inline: false,
         },
         {

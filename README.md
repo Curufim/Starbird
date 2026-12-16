@@ -73,7 +73,7 @@ cd src
 node index.js
 ```
 
-Per-server configuration and user data live in `src/config.json` and `src/database.json`, created and maintained by the bot at runtime — they are not part of the repository.
+Per-server configuration and user data live in a SQLite database at `src/meteion.db` (via Node's built-in `node:sqlite`, no extra dependencies), created and maintained by the bot at runtime — it is not part of the repository. Older installs that used `src/database.json` / `src/config.json` can migrate with `node scripts/migrate-json-to-sqlite.js` while the bot is stopped; the backup commands still export those JSON formats.
 
 ## 🗂️ Project layout
 

@@ -1,5 +1,5 @@
 // src/slashcommands/utility/birthdays.js
-const { SlashCommandBuilder, MessageFlags } = require('discord.js');
+const { SlashCommandBuilder } = require('discord.js');
 const { getEntriesByKey } = require('../../utils/database');
 const { createLogger } = require('../../utils/logger');
 const logger = createLogger('SLASH:birthdays');

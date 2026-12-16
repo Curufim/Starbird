@@ -1,5 +1,4 @@
 // src/events/interactionCreate.js
-const { PermissionsBitField } = require('discord.js');
 const { createLogger } = require('../utils/logger');
 const config = require('../utils/config');
 const { getAutoRoleSession, setAutoRoleSession, deleteAutoRoleSession } = require('../utils/database');

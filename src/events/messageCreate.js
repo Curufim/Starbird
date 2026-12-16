@@ -1,5 +1,4 @@
 // src/events/messageCreate.js
-const { PermissionsBitField } = require('discord.js');
 const { createLogger } = require('../utils/logger');
 const { incrementEntry } = require('../utils/database');
 const { moderateMessage } = require('../utils/moderation');

@@ -3,7 +3,7 @@ const { scheduleDaily } = require('../utils/scheduler');
 const { checkBirthdays } = require('../utils/birthdayChecker');
 const { cleanChannelPartial, cleanChannelTotal } = require('../utils/channelCleaner');
 const { updateStatsEmbed, hourlyUpdateIfDirty } = require('../utils/statsUpdater');
-const { getEntriesByKey, deleteEntry } = require('../utils/database');
+const { getEntriesByKey } = require('../utils/database');
 const { fetchAndCache } = require('../utils/inviteCache');
 const { recoverMutes, scheduleWarnReset } = require('../utils/moderation');
 const { performServerSetup } = require('../utils/serverSetup');
@@ -119,45 +119,5 @@ module.exports = {
       logger.info('Daily cleaning complete.');
     });
 
-    // In clientReady.js, inside execute(client), after other schedulers
-
-    // Cleanup expired auto‑role sessions on startup and every hour
-    async function cleanupExpiredAutoRoleSessions() {
-      const allGuilds = client.guilds.cache;
-      for (const guild of allGuilds.values()) {
-        const entries = getEntriesByKey(`autorole_session_${guild.id}_`, guild.id); // this won't work because key prefix varies. Better: we can iterate all database entries with key starting with 'autorole_session_'? Not directly with current functions.
-        // We'll need a new database function to get all keys with a prefix. We'll add getEntriesByKeyPrefixForGuild.
-      }
-    }
-
-    // Auto-backup every day at 9:10 UTC
-    /*
-    scheduleDaily(9, 10, async () => {
-      logger.info('Running daily backup...');
-      for (const guild of client.guilds.cache.values()) {
-        const channelId = config.get(`backupChannel_${guild.id}`);
-        if (!channelId) continue;
-        const channel = guild.channels.cache.get(channelId);
-        if (!channel) continue;
-
-        const dbPath = path.join(process.cwd(), 'database.json');
-        const configPath = path.join(process.cwd(), 'config.json');
-        const files = [];
-        if (fs.existsSync(dbPath)) files.push(dbPath);
-        if (fs.existsSync(configPath)) files.push(configPath);
-        if (files.length === 0) continue;
-
-        try {
-          await channel.send({
-            content: '📦 **Daily backup**',
-            files: files,
-          });
-          logger.info(`Daily backup sent to ${guild.name}`);
-        } catch (error) {
-          logger.error(`Failed to send backup to ${guild.name}:`, error);
-        }
-      }
-    });
-    */
   },
 };

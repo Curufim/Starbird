@@ -1,5 +1,4 @@
 // src/commands/control/autoroles.js
-const { PermissionsBitField } = require('discord.js');
 const config = require('../../utils/config');
 const { createLogger } = require('../../utils/logger');
 const logger = createLogger('COMMAND:autoroles');

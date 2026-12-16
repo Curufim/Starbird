@@ -1,5 +1,4 @@
 // src/commands/control/silence.js
-const { PermissionsBitField } = require('discord.js');
 const { muteUser } = require('../../utils/moderation');   // reuse the same mute function
 const config = require('../../utils/config');
 const { createLogger } = require('../../utils/logger');

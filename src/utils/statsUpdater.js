@@ -1,11 +1,9 @@
 // src/utils/statsUpdater.js
-const fs = require('fs');
-const path = require('path');
 const config = require('./config');
+const { getAllEntries } = require('./database');
 const { createLogger } = require('./logger');
 const logger = createLogger('STATS_UPDATER');
 
-const DATA_FILE = path.join(process.cwd(), 'database.json');
 
 // Column widths
 const USER_COL_WIDTH = 19;
@@ -24,9 +22,7 @@ const VOICE_THRESHOLD_MS = 30 * 60 * 1000;   // 30 minutes
 
 function loadAllEntries() {
   try {
-    if (!fs.existsSync(DATA_FILE)) return [];
-    const raw = fs.readFileSync(DATA_FILE, 'utf-8');
-    return JSON.parse(raw);
+    return getAllEntries();
   } catch (err) {
     logger.error('Failed to load database:', err);
     return [];

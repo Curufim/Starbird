@@ -1,5 +1,5 @@
 // src/slashcommands/utility/listoffenses.js
-const { SlashCommandBuilder, MessageFlags } = require('discord.js');
+const { SlashCommandBuilder } = require('discord.js');
 const { loadBadWords } = require('../../utils/moderation');
 const { createLogger } = require('../../utils/logger');
 const logger = createLogger('SLASH:listoffenses');

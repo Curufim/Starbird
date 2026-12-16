@@ -47,7 +47,6 @@ module.exports = {
       if (stateObj.player) stateObj.player.stop();
 
       // Download a new file starting at the given timestamp
-      const downloadAudioWithSeek = require('../../utils/youtube').downloadAudio;
       // Use yt‑dlp’s --download-sections to get only the desired portion
       // We'll temporarily modify the downloadAudio call – but our existing downloadAudio doesn't support sections.
       // Better: create a new function or add options to downloadAudio. For simplicity, we'll re‑download the whole file

@@ -1,5 +1,5 @@
 // src/slashcommands/control/setvoicemin.js
-const { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } = require('discord.js');
+const { SlashCommandBuilder, PermissionFlagsBits } = require('discord.js');
 const config = require('../../utils/config');
 const { createLogger } = require('../../utils/logger');
 const logger = createLogger('SLASH:setvoicemin');

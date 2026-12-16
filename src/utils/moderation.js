@@ -415,7 +415,6 @@ module.exports = {
   scheduleWarnReset,
   loadBadWords,
   saveBadWords,
-  clearAllWarns,
   resetAllWarnsAndMutes,
   muteUser,
   unmuteUser,

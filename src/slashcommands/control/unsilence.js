@@ -27,7 +27,6 @@ module.exports = {
         }
 
         // Check if the user actually has the Silenced role (optional, but good feedback)
-        const { getSilencedRoleId } = require('../../utils/moderation'); // or config check
         const config = require('../../utils/config');
         const silencedRoleId = config.get(`silencedRole_${guild.id}`);
         if (!silencedRoleId || !member.roles.cache.has(silencedRoleId)) {

@@ -29,12 +29,6 @@ function cacheInvite(guildId, code, inviterId, uses = 0) {
   logger.info(`[${guildId}] Cached new invite ${code} by ${inviterId}`);
 }
 
-function uncacheInvite(guildId, code) {
-  if (cache.has(guildId)) {
-    cache.get(guildId).delete(code);
-    logger.info(`[${guildId}] Removed invite ${code} from cache`);
-  }
-}
 
 async function findUsedInvite(guild) {
   if (!guild.members.me.permissions.has('ManageGuild')) {
@@ -78,4 +72,4 @@ async function findUsedInvite(guild) {
   }
 }
 
-module.exports = { fetchAndCache, cacheInvite, uncacheInvite, findUsedInvite };
+module.exports = { fetchAndCache, cacheInvite, findUsedInvite };

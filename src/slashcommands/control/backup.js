@@ -1,7 +1,6 @@
 // src/slashcommands/control/backup.js
 const { SlashCommandBuilder, PermissionFlagsBits } = require('discord.js');
-const fs = require('fs');
-const path = require('path');
+const { exportDatabaseJson, exportConfigJson } = require('../../utils/db');
 const { createLogger } = require('../../utils/logger');
 const logger = createLogger('SLASH:backup');
 
@@ -12,16 +11,10 @@ module.exports = {
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
 
   async execute(interaction) {
-    const dbPath = path.join(process.cwd(), 'database.json');
-    const configPath = path.join(process.cwd(), 'config.json');
-
-    const files = [];
-    if (fs.existsSync(dbPath)) files.push({ attachment: dbPath, name: 'database.json' });
-    if (fs.existsSync(configPath)) files.push({ attachment: configPath, name: 'config.json' });
-
-    if (files.length === 0) {
-      return interaction.reply({ content: '📭 No backup files found.', ephemeral: true });
-    }
+    const files = [
+      { attachment: Buffer.from(JSON.stringify(exportDatabaseJson(), null, 2)), name: 'database.json' },
+      { attachment: Buffer.from(JSON.stringify(exportConfigJson(), null, 2)), name: 'config.json' },
+    ];
 
     try {
       await interaction.reply({

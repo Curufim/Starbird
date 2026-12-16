@@ -1,5 +1,4 @@
 // src/commands/control/purge.js
-const { PermissionsBitField } = require('discord.js');
 const { createLogger } = require('../../utils/logger');
 const logger = createLogger('COMMAND:purge');
 

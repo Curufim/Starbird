@@ -49,11 +49,6 @@ module.exports = {
           inline: false,
         },
         {
-          name: 'Backup Channel',
-          value: channelDisplay(config.get(`backupChannel_${guildId}`)),
-          inline: false,
-        },
-        {
           name: 'Invite Log Channel',
           value: channelDisplay(config.get(`inviteLogChannel_${guildId}`)),
           inline: false,

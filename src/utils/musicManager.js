@@ -485,6 +485,5 @@ module.exports = {
   getQueue,
   getCurrent,
   getGuildState,
-  deleteGuildState,
   toggleAutoplay,
 };
