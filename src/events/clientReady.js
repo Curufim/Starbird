@@ -6,7 +6,6 @@ const { updateStatsEmbed, hourlyUpdateIfDirty } = require('../utils/statsUpdater
 const { getEntriesByKey } = require('../utils/database');
 const { fetchAndCache } = require('../utils/inviteCache');
 const { recoverMutes, scheduleWarnReset } = require('../utils/moderation');
-const { performServerSetup } = require('../utils/serverSetup');
 const { createLogger } = require('../utils/logger');
 const { getVoiceConnection } = require('@discordjs/voice');
 const logger = createLogger('EVENT:clientReady');
@@ -61,14 +60,6 @@ module.exports = {
         } catch (err) {
           logger.warn(`[${guild.name}] Failed to leave voice: ${err.message}`);
         }
-      }
-    }
-
-    // Run setup for any guild that hasn't been initialised yet
-    for (const guild of client.guilds.cache.values()) {
-      if (!config.get(`setupDone_${guild.id}`)) {
-        logger.info(`Running initial setup for existing guild: ${guild.name}`);
-        performServerSetup(guild).catch(err => logger.error(`Setup failed in ${guild.name}: ${err}`));
       }
     }
 

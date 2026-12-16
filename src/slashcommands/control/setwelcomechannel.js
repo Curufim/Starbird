@@ -1,42 +1,5 @@
-// src/slashcommands/control/setwelcomechannel.js
-const { SlashCommandBuilder, PermissionFlagsBits, ChannelType, MessageFlags } = require('discord.js');
-const config = require('../../utils/config');
-const { createLogger } = require('../../utils/logger');
-const logger = createLogger('SLASH:setwelcomechannel');
-
-module.exports = {
-  data: new SlashCommandBuilder()
-    .setName('setwelcomechannel')
-    .setDescription('Set the welcome/goodbye channel.')
-    .addChannelOption(option =>
-      option.setName('channel')
-        .setDescription('The channel for welcome/goodbye messages. Leave empty to view current setting.')
-        .setRequired(false)
-        .addChannelTypes(ChannelType.GuildText)
-    )
-    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
-
-  async execute(interaction) {
-    const guildId = interaction.guild.id;
-    const key = `welcomeChannel_${guildId}`;
-    const channelOption = interaction.options.getChannel('channel');
-
-    // No channel provided – show current setting
-    if (!channelOption) {
-      const currentId = config.get(key);
-      if (currentId) {
-        const channel = interaction.guild.channels.cache.get(currentId);
-        return interaction.reply(`<:speaker:1508838110530633859> Welcome channel is ${channel ? channel.toString() : 'missing'}.`);
-      }
-      return interaction.reply({
-        content: '<:speaker:1508838110530633859> No welcome channel set.',
-        flags: [MessageFlags.Ephemeral],
-      });
-    }
-
-    // Set the new channel
-    config.set(key, channelOption.id);
-    logger.info(`Welcome channel set to #${channelOption.name} (${channelOption.id}) in ${interaction.guild.name} by ${interaction.user.tag}`);
-    await interaction.reply(`<:Positive:1508838207838486579> Welcome channel set to ${channelOption}.`);
-  },
-};
+const { makeChannelSetting } = require('../../utils/channelSetting');
+module.exports = makeChannelSetting({
+  name: 'setwelcomechannel', label: 'Welcome', key: 'welcomeChannel',
+  description: 'Set the welcome/goodbye channel.',
+});
