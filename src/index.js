@@ -1,6 +1,20 @@
 // src/index.js
 const path = require('path');
 require('dotenv').config({ path: path.resolve(__dirname, '.env') });
+// Route the gateway WebSocket through the egress proxy when one is configured
+// (the host network requires it; discord.js does not expose a ws agent option).
+if (process.env.https_proxy || process.env.HTTPS_PROXY) {
+  const wsModule = require('ws');
+  const { HttpsProxyAgent } = require('https-proxy-agent');
+  const agent = new HttpsProxyAgent(process.env.https_proxy || process.env.HTTPS_PROXY);
+  class ProxiedWebSocket extends wsModule.WebSocket {
+    constructor(url, protocols, options) {
+      super(url, protocols, { ...options, agent });
+    }
+  }
+  wsModule.WebSocket = ProxiedWebSocket;
+  globalThis.WebSocket = ProxiedWebSocket;
+}
 const { Client, GatewayIntentBits, Collection } = require('discord.js');
 const { REST, Routes } = require('discord.js');
 const { createLogger } = require('./utils/logger');

@@ -1,5 +1,6 @@
-.env
-.env.*
+src/.env
 /meteion.txt
-/simple-discord-link.rar
-/node_modules
+node_modules/
+src/database.json
+src/config.json
+*.rar

@@ -6,7 +6,7 @@ const fs = require('fs');
 const { createLogger } = require('./logger');
 const logger = createLogger('YTDLP');
 
-const YTDLP_EXE = 'C:\\Users\\Usuario\\Documents\\Meteion\\node_modules\\youtube-dl-exec\\bin\\yt-dlp.exe';
+const YTDLP_EXE = path.join(__dirname, '..', '..', 'node_modules', 'youtube-dl-exec', 'bin', process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp');
 
 /**
  * Search YouTube for a single video.
