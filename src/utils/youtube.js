@@ -1,5 +1,5 @@
 // src/utils/youtube.js
-const { execFile } = require('child_process');
+const { execFile, spawn } = require('child_process');
 const path = require('path');
 const os = require('os');
 const fs = require('fs');
@@ -170,36 +170,25 @@ function getMixPlaylist(videoUrl) {
   });
 }
 
-function downloadAudioFromTimestamp(videoUrl, startSeconds) {
-  return new Promise((resolve, reject) => {
-    const tempFile = path.join(os.tmpdir(), `ytdlp-seek-${Date.now()}.opus`);
-    const end = startSeconds + 10; // download a 10‑second segment to start quickly, but you can increase
-    const section = `*${startSeconds}-${end}`;
-    logger.info(`Downloading audio segment ${section} for seek`);
-    const args = [
-      '--quiet',
-      '--no-warnings',
-      '-f', 'bestaudio',
-      '--audio-format', 'opus',
-      '--force-keyframes-at-cuts',
-      '--download-sections', section,
-      '-o', tempFile,
-      videoUrl,
-    ];
-    execFile(YTDLP_EXE, args, { maxBuffer: 10 * 1024 * 1024, windowsHide: true }, (err) => {
-      if (err) {
-        fs.unlink(tempFile, () => { });
-        return reject(new Error('Failed to download audio segment: ' + err.message));
-      }
-      fs.stat(tempFile, (statErr, stats) => {
-        if (statErr || stats.size === 0) {
-          fs.unlink(tempFile, () => { });
-          return reject(new Error('Downloaded segment is empty'));
-        }
-        resolve(tempFile);
-      });
-    });
+/**
+ * Stream best audio from a YouTube video without touching disk.
+ * Returns { stream, process }; caller kills process when done.
+ * seekSeconds restarts the stream at a timestamp via --download-sections.
+ */
+function streamAudio(videoUrl, seekSeconds = 0) {
+  const args = ['--quiet', '--no-warnings', '-f', 'bestaudio', '-o', '-'];
+  if (seekSeconds > 0) {
+    args.push('--download-sections', `*${seekSeconds}-inf`, '--force-keyframes-at-cuts');
+  }
+  args.push(videoUrl);
+  const proc = spawn(YTDLP_EXE, args, { windowsHide: true });
+  let stderr = '';
+  proc.stderr.on('data', d => { stderr += d; });
+  proc.on('error', err => logger.error(`yt-dlp stream spawn failed: ${err.message}`));
+  proc.on('close', code => {
+    if (code !== 0 && code !== null) logger.warn(`yt-dlp stream exited ${code}: ${stderr.trim().slice(0, 200)}`);
   });
+  return { stream: proc.stdout, process: proc };
 }
 
 /**
@@ -231,6 +220,6 @@ module.exports = {
   downloadAudio,
   getPlaylistVideos,
   getMixPlaylist,
-  downloadAudioFromTimestamp,
+  streamAudio,
   getVideoTitle,
 };
