@@ -1,6 +1,6 @@
 // src/slashcommands/control/removebadword.js
 const { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } = require('discord.js');
-const { loadBadWords, saveBadWords } = require('../../utils/moderation');
+const { loadBadWords, saveBadWords, logModAction } = require('../../utils/moderation');
 const { createLogger } = require('../../utils/logger');
 const logger = createLogger('SLASH:removebadword');
 
@@ -37,6 +37,7 @@ module.exports = {
 
     currentWords.splice(index, 1);
     saveBadWords(guildId, currentWords);
+    logModAction(guildId, interaction.user.id, null, 'badword_remove', null, 1);
 
     logger.info(`[${interaction.guild.name}] Removed bad word "${wordToRemove}" by ${interaction.user.tag}`);
     await interaction.reply(`<:Positive:1508838207838486579> \`${wordToRemove}\` has been removed from the bad‑words list.`);

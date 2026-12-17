@@ -4,6 +4,12 @@ const { getEntriesByKey, upsertEntry, deleteEntry } = require('./database');
 const config = require('./config');
 const { createLogger } = require('./logger');
 const logger = createLogger('MODERATION');
+const { logEvent } = require('./analytics');
+
+// Audit trail: action + offense/reason class only, never message content.
+function logModAction(guildId, actorId, targetId, action, detail = null, value = null) {
+  logEvent('mod_action', { guildId, userId: actorId, targetId, value, meta: { action, ...(detail ? { detail } : {}) } });
+}
 
 // --- In‑memory trackers ---
 const messageTimestamps = new Map();
@@ -31,7 +37,7 @@ function addAndGetLastMessages(key, content, maxCount = 4) {
 
 // --- Bad words ---
 function loadBadWords(guildId) {
-  const entry = getEntriesByKey(`badwords_${guildId}`, guildId);
+  const entry = getEntriesByKey('badwords', guildId);
   if (entry.length === 0) return [];
   try {
     return JSON.parse(entry[0].value);
@@ -41,24 +47,24 @@ function loadBadWords(guildId) {
 }
 
 function saveBadWords(guildId, words) {
-  upsertEntry(`badwords_${guildId}`, guildId, 'system', JSON.stringify(words));
+  upsertEntry('badwords', guildId, 'system', JSON.stringify(words));
 }
 
 // --- Warn helpers ---
 function getWarnCount(guildId, userId) {
-  const entries = getEntriesByKey(`warn_${guildId}`, guildId);
+  const entries = getEntriesByKey('warn', guildId);
   const entry = entries.find(e => e.userid === userId);
   return entry ? Number(entry.value) : 0;
 }
 
 function setWarnCount(guildId, userId, count) {
-  upsertEntry(`warn_${guildId}`, guildId, userId, String(count));
+  upsertEntry('warn', guildId, userId, String(count));
 }
 
 function clearAllWarns(guildId) {
-  const entries = getEntriesByKey(`warn_${guildId}`, guildId);
+  const entries = getEntriesByKey('warn', guildId);
   for (const e of entries) {
-    deleteEntry(`warn_${guildId}`, guildId, e.userid);
+    deleteEntry('warn', guildId, e.userid);
   }
   logger.info(`Cleared warns for guild ${guildId}`);
 }
@@ -119,7 +125,7 @@ async function applySilencedOverwrites(guild, silencedRole) {
 }
 
 // --- Mute / unmute logic ---
-async function muteUser(guild, member, channelId) {
+async function muteUser(guild, member, channelId, actorId = null) {
   const role = await ensureSilencedRole(guild);
   const defaultRoleId = config.get(`defaultRole_${guild.id}`);
 
@@ -150,8 +156,9 @@ async function muteUser(guild, member, channelId) {
     defaultRoleId,
     channelId,
   });
-  upsertEntry(`mute_${guild.id}`, guild.id, member.id, muteData);
+  upsertEntry('mute', guild.id, member.id, muteData);
 
+  logModAction(guild.id, actorId, member.id, 'mute', actorId ? 'manual' : 'automated');
   logger.info(`[${guild.name}] ${member.user.tag} muted for 1 hour (channel: ${channelId})`);
 
   // Schedule auto‑unmute
@@ -160,10 +167,10 @@ async function muteUser(guild, member, channelId) {
   }, 60 * 60 * 1000);
 }
 
-async function unmuteUser(guild, userId, reason = 'Unmuted') {
+async function unmuteUser(guild, userId, reason = 'Unmuted', actorId = null) {
   const roleId = config.get(`silencedRole_${guild.id}`);
   const defaultRoleId = config.get(`defaultRole_${guild.id}`);
-  const muteEntries = getEntriesByKey(`mute_${guild.id}`, guild.id);
+  const muteEntries = getEntriesByKey('mute', guild.id);
   const muteEntry = muteEntries.find(e => e.userid === userId);
 
   let channelId = null;
@@ -173,7 +180,7 @@ async function unmuteUser(guild, userId, reason = 'Unmuted') {
       channelId = data.channelId;
       defaultRoleId = data.defaultRoleId || defaultRoleId;
     } catch {}
-    deleteEntry(`mute_${guild.id}`, guild.id, userId);
+    deleteEntry('mute', guild.id, userId);
   }
 
   const member = await guild.members.fetch(userId).catch(() => null);
@@ -187,6 +194,7 @@ async function unmuteUser(guild, userId, reason = 'Unmuted') {
     }
   }
 
+  logModAction(guild.id, actorId, userId, 'unmute', /manual/i.test(reason) ? 'manual' : /reset/i.test(reason) ? 'reset' : 'expired');
   logger.info(`[${guild.name}] ${member ? member.user.tag : userId} unmuted. Reason: ${reason}`);
 
   // Send public unmute message in the original channel
@@ -207,7 +215,7 @@ async function unmuteUser(guild, userId, reason = 'Unmuted') {
 
 async function recoverMutes(client) {
   for (const guild of client.guilds.cache.values()) {
-    const muteEntries = getEntriesByKey(`mute_${guild.id}`, guild.id);
+    const muteEntries = getEntriesByKey('mute', guild.id);
     const now = Date.now();
 
     for (const entry of muteEntries) {
@@ -237,7 +245,7 @@ async function resetAllWarnsAndMutes(guild) {
   const guildId = guild.id;
 
   // Unmute every currently muted member
-  const muteEntries = getEntriesByKey(`mute_${guildId}`, guildId);
+  const muteEntries = getEntriesByKey('mute', guildId);
   for (const entry of muteEntries) {
     const userId = entry.userid;
     await unmuteUser(guild, userId, 'Warns reset by admin');
@@ -390,6 +398,7 @@ async function moderateMessage(message) {
 
   const alertMsg = await message.channel.send({ embeds: [embed] }).catch(() => null);
 
+  logModAction(guild.id, null, userId, 'warn', offense.split(':')[0], warnCount);
   notifyAdmins(guild, message.author, offense, warnCount, silencedApplied);
   logger.info(`[${guild.name}] ${message.author.tag} warned for ${offense} (warns: ${warnCount}, silenced: ${silencedApplied})`);
   return true;
@@ -418,4 +427,5 @@ module.exports = {
   resetAllWarnsAndMutes,
   muteUser,
   unmuteUser,
+  logModAction,
 };

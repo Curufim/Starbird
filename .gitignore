@@ -8,3 +8,4 @@ src/meteion.db
 src/meteion.db-wal
 src/meteion.db-shm
 src/*.bak
+src/assets/emoji-cache/

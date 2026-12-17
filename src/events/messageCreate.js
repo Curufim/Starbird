@@ -1,6 +1,5 @@
 // src/events/messageCreate.js
 const { createLogger } = require('../utils/logger');
-const { incrementEntry } = require('../utils/database');
 const { moderateMessage } = require('../utils/moderation');
 const { logEvent } = require('../utils/analytics');
 const logger = createLogger('EVENT:messageCreate');
@@ -12,7 +11,6 @@ module.exports = {
 
     // Track message count
     try {
-      incrementEntry(`msg_${message.guild.id}`, message.guild.id, message.author.id, 1);
       logEvent('message', { guildId: message.guild.id, userId: message.author.id, channelId: message.channel.id });
       if (message.reference?.messageId) {
         const ref = await message.fetchReference().catch(() => null);
@@ -23,13 +21,12 @@ module.exports = {
           logEvent('mention', { guildId: message.guild.id, userId: message.author.id, channelId: message.channel.id, targetId: mentioned.id });
         }
       }
-      // In messageCreate.js, after incrementEntry(`msg_${message.guild.id}`...)
       const { addMessage, conditionalUpdate } = require('../utils/statsUpdater');
       if (addMessage(message.guild.id)) {
         conditionalUpdate(message.guild).catch(() => { });
       }
     } catch (err) {
-      logger.error('Failed to increment msg count:', err);
+      logger.error('Failed to track message:', err);
     }
 
     // Moderation check (deletes the message if it's an offense)

@@ -1,7 +1,7 @@
 // src/events/voiceStateUpdate.js
 const { createLogger } = require('../utils/logger');
 const config = require('../utils/config');
-const { incrementEntry, setVoiceSession, getVoiceSession, deleteVoiceSession } = require('../utils/database');
+const { setVoiceSession, getVoiceSession, deleteVoiceSession } = require('../utils/database');
 const { addVoiceTime, conditionalUpdate } = require('../utils/statsUpdater');
 const analytics = require('../utils/analytics');
 const streamStarts = new Map();
@@ -120,7 +120,6 @@ module.exports = {
       if (startTime) {
         await sendDurationMessage(guild, member, startTime);
         const durationMs = Date.now() - startTime;
-        try { incrementEntry(`voice_${guildId}`, guildId, userId, durationMs); } catch { }
         analytics.logEvent('voice_leave', { guildId, userId, channelId: oldState.channelId, value: durationMs });
         // Event‑driven stats update
         if (addVoiceTime(guildId, durationMs)) {

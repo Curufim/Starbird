@@ -88,10 +88,24 @@ function rollupDay(day) {
     logger.error(`rollupDay ${day} failed:`, err.message);
   }
 }
+// --- Retention: raw events kept 13 months, then pruned (design doc).
+// daily_stats rollups and voice_sessions are permanent. Idempotent.
+function pruneOldEvents(now = new Date()) {
+  try {
+    const cutoff = new Date(now);
+    cutoff.setUTCMonth(cutoff.getUTCMonth() - 13);
+    const res = db.prepare('DELETE FROM events WHERE ts < ?').run(cutoff.toISOString());
+    logger.info(`Retention prune: removed ${res.changes} event(s) older than ${cutoff.toISOString()}`);
+    return res.changes;
+  } catch (err) {
+    logger.error('pruneOldEvents failed:', err.message);
+    return 0;
+  }
+}
 function rollupYesterday() {
   const nowSp = new Date(Date.now() - 3 * 3600000);
   const y = new Date(nowSp.getTime() - 86400000);
   rollupDay(y.toISOString().slice(0, 10));
 }
 
-module.exports = { logEvent, voiceJoin, voiceLeave, voiceStreamed, closeOrphanSessions, rollupDay, rollupYesterday };
+module.exports = { logEvent, voiceJoin, voiceLeave, voiceStreamed, closeOrphanSessions, rollupDay, rollupYesterday, pruneOldEvents };

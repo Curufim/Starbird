@@ -1,6 +1,5 @@
 // src/utils/statsUpdater.js
 const config = require('./config');
-const { getAllEntries } = require('./database');
 const { db } = require('./db');
 const { createLogger } = require('./logger');
 const logger = createLogger('STATS_UPDATER');
@@ -20,15 +19,6 @@ const voiceAccumulators = new Map();     // guildId -> ms since last update
 const MIN_UPDATE_INTERVAL = 2 * 60 * 1000;   // 2 minutes
 const MSG_THRESHOLD = 30;
 const VOICE_THRESHOLD_MS = 30 * 60 * 1000;   // 30 minutes
-
-function loadAllEntries() {
-  try {
-    return getAllEntries();
-  } catch (err) {
-    logger.error('Failed to load database:', err);
-    return [];
-  }
-}
 
 function padRight(str, len) {
   return String(str).slice(0, len).padEnd(len, ' ');
@@ -56,50 +46,35 @@ async function updateStatsEmbed(guild) {
     if (!channel) return;
 
     // Totals = baseline counters + events since baseline (docs/analytics-design.md).
-    // Falls back to legacy counter entries before the baseline migration runs.
+    // Legacy counter entries retired 2026-12-17; totals verified identical
+    // (baseline+events == legacy) in every guild before removal. Guilds
+    // without a baseline simply start from their events.
     const statsMap = new Map();
     let totalMusicMs = 0;
-    const hasBaseline = db.prepare(
-      'SELECT COUNT(*) AS n FROM baseline_counters WHERE guild_id = ?').get(guild.id).n > 0;
-    if (hasBaseline) {
-      const add = (userId, field, amount) => {
-        const cur = statsMap.get(userId) || { messages: 0, voiceMs: 0 };
-        cur[field] += amount;
-        statsMap.set(userId, cur);
-      };
-      for (const r of db.prepare(
-        'SELECT user_id, metric, value FROM baseline_counters WHERE guild_id = ?').all(guild.id)) {
-        if (r.metric === 'messages') add(r.user_id, 'messages', r.value);
-        else if (r.metric === 'voice_ms') add(r.user_id, 'voiceMs', r.value);
-        else if (r.metric === 'music_ms') totalMusicMs += r.value;
-      }
-      for (const r of db.prepare(`
-        SELECT user_id, COUNT(*) AS n FROM events
-        WHERE guild_id = ? AND type = 'message' GROUP BY user_id`).all(guild.id)) {
-        add(r.user_id, 'messages', r.n);
-      }
-      for (const r of db.prepare(`
-        SELECT user_id, COALESCE(SUM(value),0) AS ms FROM events
-        WHERE guild_id = ? AND type = 'voice_leave' GROUP BY user_id`).all(guild.id)) {
-        add(r.user_id, 'voiceMs', r.ms);
-      }
-      totalMusicMs += db.prepare(`
-        SELECT COALESCE(SUM(value),0) AS ms FROM events
-        WHERE guild_id = ? AND type = 'music_played'`).get(guild.id).ms;
-    } else {
-      const guildEntries = loadAllEntries().filter(e => e.guildId === guild.id);
-      for (const entry of guildEntries.filter(e => e.key === `msg_${guild.id}`)) {
-        statsMap.set(entry.userid, { messages: Number(entry.value) || 0, voiceMs: 0 });
-      }
-      for (const entry of guildEntries.filter(e => e.key === `voice_${guild.id}`)) {
-        const existing = statsMap.get(entry.userid) || { messages: 0, voiceMs: 0 };
-        existing.voiceMs = Number(entry.value) || 0;
-        statsMap.set(entry.userid, existing);
-      }
-      for (const entry of guildEntries.filter(e => e.key === `music_${guild.id}`)) {
-        totalMusicMs += Number(entry.value) || 0;
-      }
+    const add = (userId, field, amount) => {
+      const cur = statsMap.get(userId) || { messages: 0, voiceMs: 0 };
+      cur[field] += amount;
+      statsMap.set(userId, cur);
+    };
+    for (const r of db.prepare(
+      'SELECT user_id, metric, value FROM baseline_counters WHERE guild_id = ?').all(guild.id)) {
+      if (r.metric === 'messages') add(r.user_id, 'messages', r.value);
+      else if (r.metric === 'voice_ms') add(r.user_id, 'voiceMs', r.value);
+      else if (r.metric === 'music_ms') totalMusicMs += r.value;
     }
+    for (const r of db.prepare(`
+      SELECT user_id, COUNT(*) AS n FROM events
+      WHERE guild_id = ? AND type = 'message' GROUP BY user_id`).all(guild.id)) {
+      add(r.user_id, 'messages', r.n);
+    }
+    for (const r of db.prepare(`
+      SELECT user_id, COALESCE(SUM(value),0) AS ms FROM events
+      WHERE guild_id = ? AND type = 'voice_leave' GROUP BY user_id`).all(guild.id)) {
+      add(r.user_id, 'voiceMs', r.ms);
+    }
+    totalMusicMs += db.prepare(`
+      SELECT COALESCE(SUM(value),0) AS ms FROM events
+      WHERE guild_id = ? AND type = 'music_played'`).get(guild.id).ms;
 
     let embed;
     if (statsMap.size === 0 && totalMusicMs === 0) {

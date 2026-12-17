@@ -3,7 +3,6 @@ const { PermissionsBitField, ButtonBuilder, ButtonStyle, ActionRowBuilder } = re
 const config = require('../utils/config');
 const { createLogger } = require('../utils/logger');
 const { findUsedInvite } = require('../utils/inviteCache');
-const { incrementEntry } = require('../utils/database');
 const { logEvent } = require('../utils/analytics');
 const { setAutoRoleSession } = require('../utils/database');
 const logger = createLogger('EVENT:guildMemberAdd');
@@ -130,7 +129,6 @@ module.exports = {
     try {
       const inviteData = await findUsedInvite(guild);
       if (inviteData) {
-        try { incrementEntry(`invites_count_${guild.id}`, guild.id, inviteData.inviterId, 1); } catch { }
         logEvent('member_join', { guildId: guild.id, userId: member.id, targetId: inviteData.inviterId });
         inviteLog = inviteData;
         logger.info(`[${guild.name}] ${member.user.tag} used invite ${inviteData.code} by ${inviteData.inviterId}`);

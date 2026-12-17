@@ -2,6 +2,7 @@
 const { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } = require('discord.js');
 const { createLogger } = require('../../utils/logger');
 const logger = createLogger('SLASH:purge');
+const { logModAction } = require('../../utils/moderation');
 
 module.exports = {
   data: new SlashCommandBuilder()
@@ -64,6 +65,7 @@ module.exports = {
 
       // Edit the ephemeral reply to let the admin know the operation completed
       await interaction.editReply(`✅ Deleted ${deletedTotal} messages.`);
+      logModAction(interaction.guild.id, interaction.user.id, null, 'purge', null, deletedTotal);
       logger.info(`Purged ${deletedTotal} messages in ${interaction.guild.name} by ${interaction.user.tag}`);
     } catch (error) {
       logger.error('Purge command error:', error);

@@ -61,7 +61,7 @@ function statisticsGraph(rows, playbackMs) {
     const bw = Math.max(3, (x1 - x0) * r.voiceMs / maxV);
     s += rect(x0, y + 4, bw, 16, DEEP) + text(x0 + bw + 10, y + 18, `${voiceH.toFixed(1)}h`, 16, MUTED);
     const bw2 = Math.max(3, (x1 - x0) * r.messages / maxM);
-    s += rect(x0, y + 26, bw2, 16, ACCENT) + text(x0 + bw2 + 10, y + 40, String(r.messages), 16, MUTED);
+    s += rect(x0, y + 20, bw2, 16, ACCENT) + text(x0 + bw2 + 10, y + 34, String(r.messages), 16, MUTED);
     y += rowH;
   }
   const totalMsg = rows.reduce((a, r) => a + r.messages, 0);

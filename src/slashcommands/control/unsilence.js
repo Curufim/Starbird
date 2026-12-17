@@ -37,7 +37,7 @@ module.exports = {
         }
 
         try {
-            await unmuteUser(guild, member.id, 'Manual unsilence by admin');
+            await unmuteUser(guild, member.id, 'Manual unsilence by admin', interaction.user.id);
             logger.info(`[${guild.name}] ${interaction.user.tag} unsilenced ${member.user.tag}`);
             await interaction.reply(`✅ ${member.user.tag} has been unsilenced and their default role restored.`);
         } catch (error) {

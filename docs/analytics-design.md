@@ -140,7 +140,7 @@ crossing midnight are not split (documented simplification).
 
 ## Retention
 
-- events: keep 13 months, then prune monthly. Rollups and voice_sessions
+- events: keep 13 months, then prune daily alongside the 04:00 rollup (`pruneOldEvents`, implemented 2026-12-17). Rollups and voice_sessions
   permanent. At expected volume the whole database stays under tens of MB.
 - Weekly snapshot already covers backup.
 

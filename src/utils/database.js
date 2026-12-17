@@ -37,29 +37,12 @@ function getEntriesByKey(key, guildId) {
 }
 
 
-function getAllEntries() {
-  return db.prepare(`SELECT ${COLS} FROM entries ORDER BY id`).all().map(toEntry);
-}
-
-function incrementEntry(key, guildId, userId, amount) {
-  const now = new Date().toISOString();
-  db.exec('BEGIN');
-  try {
-    const row = selectOneStmt.get(key, String(guildId), String(userId));
-    const newValue = (row ? Number(decode(row.value)) || 0 : 0) + amount;
-    upsertStmt.run(key, String(guildId), String(userId), encode(newValue), now);
-    db.exec('COMMIT');
-    return { key, guildId, userid: userId, value: newValue, date: now, size: sizeOf(newValue) };
-  } catch (err) {
-    db.exec('ROLLBACK');
-    logger.error('incrementEntry failed:', err);
-    throw err;
-  }
-}
-
-function deleteEntry(key, guildId) {
-  const res = db.prepare('DELETE FROM entries WHERE key = ? AND guild_id = ?')
-    .run(key, String(guildId));
+function deleteEntry(key, guildId, userId) {
+  const res = userId !== undefined
+    ? db.prepare('DELETE FROM entries WHERE key = ? AND guild_id = ? AND user_id = ?')
+        .run(key, String(guildId), String(userId))
+    : db.prepare('DELETE FROM entries WHERE key = ? AND guild_id = ?')
+        .run(key, String(guildId));
   return res.changes > 0;
 }
 
@@ -80,35 +63,30 @@ function upsertEntry(key, guildId, userId, value) {
 }
 
 
-function getEntriesByKeyPrefix(prefix, guildId) {
-  return db.prepare(`SELECT ${COLS} FROM entries WHERE guild_id = ? AND substr(key, 1, ?) = ? ORDER BY id`)
-    .all(String(guildId), prefix.length, prefix).map(toEntry);
-}
-
 function setVoiceSession(guildId, userId, startTime) {
-  upsertEntry(`voice_session_${guildId}_${userId}`, guildId, userId, String(startTime));
+  upsertEntry('voice_session', guildId, userId, String(startTime));
 }
 
 function getVoiceSession(guildId, userId) {
-  const entries = getEntriesByKey(`voice_session_${guildId}_${userId}`, guildId);
-  if (entries.length === 0) return null;
-  const startTime = Number(entries[0].value);
+  const entry = getEntriesByKey('voice_session', guildId).find(e => e.userid === String(userId));
+  if (!entry) return null;
+  const startTime = Number(entry.value);
   return isNaN(startTime) ? null : startTime;
 }
 
 function deleteVoiceSession(guildId, userId) {
-  deleteEntry(`voice_session_${guildId}_${userId}`, guildId);
+  deleteEntry('voice_session', guildId, userId);
 }
 
 function setAutoRoleSession(userId, guildId, data) {
-  upsertEntry(`autorole_session_${guildId}_${userId}`, guildId, userId, JSON.stringify(data));
+  upsertEntry('autorole_session', guildId, userId, JSON.stringify(data));
 }
 
 function getAutoRoleSession(userId, guildId) {
-  const entries = getEntriesByKey(`autorole_session_${guildId}_${userId}`, guildId);
-  if (entries.length === 0) return null;
+  const entry = getEntriesByKey('autorole_session', guildId).find(e => e.userid === String(userId));
+  if (!entry) return null;
   try {
-    const data = JSON.parse(entries[0].value);
+    const data = JSON.parse(entry.value);
     if (new Date(data.expiresAt) < new Date()) {
       deleteAutoRoleSession(userId, guildId);
       return null;
@@ -120,16 +98,15 @@ function getAutoRoleSession(userId, guildId) {
 }
 
 function deleteAutoRoleSession(userId, guildId) {
-  deleteEntry(`autorole_session_${guildId}_${userId}`, guildId);
+  deleteEntry('autorole_session', guildId, userId);
 }
 
 function getNextNoteId(guildId) {
-  const prefix = `note_${guildId}_`;
-  const rows = db.prepare('SELECT key FROM entries WHERE substr(key, 1, ?) = ?')
-    .all(prefix.length, prefix);
+  const rows = db.prepare("SELECT value FROM entries WHERE key = 'note' AND guild_id = ?")
+    .all(String(guildId));
   const usedIds = rows
-    .map(r => parseInt(r.key.slice(prefix.length), 10))
-    .filter(n => !isNaN(n));
+    .map(r => { try { return JSON.parse(decode(r.value)).id; } catch { return NaN; } })
+    .filter(n => typeof n === 'number' && n > 0);
   if (usedIds.length === 0) return 1;
   const maxUsed = Math.max(...usedIds);
   for (let i = 1; i <= maxUsed + 1; i++) {
@@ -140,12 +117,9 @@ function getNextNoteId(guildId) {
 
 module.exports = {
   getEntriesByKey,
-  getAllEntries,
-  incrementEntry,
   deleteEntry,
   deleteEntryByUser,
   upsertEntry,
-  getEntriesByKeyPrefix,
   setVoiceSession,
   getVoiceSession,
   deleteVoiceSession,

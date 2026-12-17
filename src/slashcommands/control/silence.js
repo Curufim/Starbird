@@ -62,7 +62,7 @@ module.exports = {
 
     try {
       // Apply mute (this function removes default role, adds Silenced role, schedules unmute)
-      await muteUser(guild, targetMember, interaction.channel.id);
+      await muteUser(guild, targetMember, interaction.channel.id, interaction.user.id);
       logger.info(`[${guild.name}] ${interaction.user.tag} manually muted ${targetMember.user.tag}`);
 
       // Public confirmation embed

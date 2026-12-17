@@ -52,6 +52,25 @@ db.exec(`
     reactions_received INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (day, guild_id, user_id)
   );
+  CREATE TABLE IF NOT EXISTS birthday_announcements (
+    guild_id TEXT NOT NULL, user_id TEXT NOT NULL, year INTEGER NOT NULL,
+    announced_at TEXT, status TEXT NOT NULL DEFAULT 'announced',
+    PRIMARY KEY (guild_id, user_id, year)
+  );
+
+  CREATE TABLE IF NOT EXISTS polls (
+    id INTEGER PRIMARY KEY, guild_id TEXT NOT NULL, channel_id TEXT NOT NULL,
+    message_id TEXT, creator_id TEXT NOT NULL, question TEXT NOT NULL,
+    options TEXT NOT NULL, anonymous INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL, closes_at TEXT NOT NULL,
+    closed_at TEXT, status TEXT NOT NULL DEFAULT 'open'
+  );
+  CREATE INDEX IF NOT EXISTS idx_polls_open ON polls (status, closes_at);
+  CREATE TABLE IF NOT EXISTS poll_votes (
+    poll_id INTEGER NOT NULL, user_id TEXT NOT NULL,
+    option_index INTEGER NOT NULL, voted_at TEXT NOT NULL,
+    PRIMARY KEY (poll_id, user_id)
+  );
   CREATE TABLE IF NOT EXISTS baseline_counters (
     guild_id TEXT NOT NULL, user_id TEXT NOT NULL, metric TEXT NOT NULL,
     value INTEGER NOT NULL, as_of TEXT NOT NULL,

@@ -5,6 +5,8 @@ const { cleanChannelPartial, cleanChannelTotal } = require('../utils/channelClea
 const { updateStatsEmbed, hourlyUpdateIfDirty } = require('../utils/statsUpdater');
 const { getEntriesByKey } = require('../utils/database');
 const { fetchAndCache } = require('../utils/inviteCache');
+const { syncNames } = require('../utils/nameSync');
+const { checkPolls } = require('../utils/polls');
 const { recoverMutes, scheduleWarnReset } = require('../utils/moderation');
 const { createLogger } = require('../utils/logger');
 const { getVoiceConnection } = require('@discordjs/voice');
@@ -68,6 +70,9 @@ module.exports = {
       fetchAndCache(guild).catch(err => logger.error(`Initial invite cache error in ${guild.name}:`, err));
     }
 
+    syncNames(client).catch(err => logger.error('Name sync error:', err));
+    setInterval(() => syncNames(client).catch(err => logger.error('Name sync error:', err)), 3600_000);
+
     // Hourly update if dirty
     setInterval(async () => {
       logger.info('Running hourly stats update (if dirty)...');
@@ -84,12 +89,19 @@ module.exports = {
       }
     }, 10_000);
 
-    // Daily birthday check at 9:00 UTC
-    scheduleDaily(19, 0, () => checkBirthdays(client));
+    // Poll ledger check: close due polls at startup, then every minute
+    // (downtime closes late rather than never).
+    checkPolls(client).catch(err => logger.error('Poll check error:', err));
+    setInterval(() => checkPolls(client).catch(err => logger.error('Poll check error:', err)), 60_000);
+
+    // Birthday ledger check: at startup, then hourly (idempotent; belated
+    // announcements within 36 hours cover offline periods).
+    checkBirthdays(client).catch(err => logger.error('Birthday check error:', err));
+    setInterval(() => checkBirthdays(client).catch(err => logger.error('Birthday check error:', err)), 3600_000);
     const analytics = require('../utils/analytics');
     const { reconcileVoice } = require('../utils/voiceReconcile');
     reconcileVoice(client);
-    scheduleDaily(7, 0, () => analytics.rollupYesterday()); // 04:00 America/Sao_Paulo
+    scheduleDaily(7, 0, () => { analytics.rollupYesterday(); analytics.pruneOldEvents(); }); // 04:00 America/Sao_Paulo
 
     // Channel cleanup at 9:05 UTC
     scheduleDaily(9, 5, async () => {

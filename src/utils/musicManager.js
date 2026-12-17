@@ -10,7 +10,6 @@ const {
 } = require('@discordjs/voice');
 const { search, streamAudio, getPlaylistVideos, getMixPlaylist } = require('./youtube');
 const { createLogger } = require('./logger');
-const { incrementEntry } = require('./database');
 const { logEvent } = require('./analytics');
 const logger = createLogger('MUSIC_MANAGER');
 
@@ -109,6 +108,10 @@ function ensureConnection(guild, voiceChannel, state) {
     selfDeaf: true,
     selfMute: false,
   });
+  connection.on('error', err => {
+    // Unhandled, this crashes the whole bot process.
+    logger.error(`[${guild.name}] Voice connection error: ${err.message}`);
+  });
   connection.on(VoiceConnectionStatus.Disconnected, () => {
     state.taskQueue.queue(() => deleteGuildState(guild.id));
   });
@@ -141,10 +144,23 @@ async function _play(guild, voiceChannel, textChannel, query, member) {
   }
   logger.info(`[${guild.name}] Added ${videos.length} tracks.`);
 
+  // Verify actual presence every play: force-disconnects and failed
+  // connections leave state claiming playback in a channel the bot left.
+  const botVoiceId = guild.members.me?.voice?.channelId || null;
+  const connectionAlive = state.connection
+    && state.connection.state.status !== VoiceConnectionStatus.Destroyed
+    && state.connection.state.status !== VoiceConnectionStatus.Disconnected;
   if (!state.currentlyPlaying) {
     await _playNext(guild, voiceChannel, state);
-  } else if (state.voiceChannel?.id !== voiceChannel.id) {
-    ensureConnection(guild, voiceChannel, state).subscribe(ensurePlayer(guild, state));
+  } else if (!connectionAlive || botVoiceId !== voiceChannel.id) {
+    logger.info(`[${guild.name}] Bot not in voice (in: ${botVoiceId || 'none'}), rejoining ${voiceChannel.name}`);
+    if (state.connection && state.connection.state.status !== VoiceConnectionStatus.Destroyed) {
+      state.connection.destroy();
+    }
+    state.connection = null;
+    state.queue.unshift(state.currentlyPlaying);
+    state.currentlyPlaying = null;
+    await _playNext(guild, voiceChannel, state);
   }
   return videos.length;
 }
@@ -229,10 +245,6 @@ async function _handleTrackEnd(guild, state) {
   killStream(state);
   if (finished?.duration) {
     const durationMs = finished.duration * 1000;
-    if (!state.skipRequested) {
-      try { incrementEntry(`music_${guild.id}`, guild.id, 'server', durationMs); }
-      catch (err) { logger.error('Failed to increment music time:', err); }
-    }
     logEvent('music_played', { guildId: guild.id, userId: finished.requestedBy || null,
       value: state.skipRequested ? 0 : durationMs,
       meta: { title: finished.title || null,

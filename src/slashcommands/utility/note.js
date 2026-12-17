@@ -1,6 +1,6 @@
 // src/slashcommands/utility/note.js
 const { SlashCommandBuilder, PermissionFlagsBits, MessageFlags, EmbedBuilder } = require('discord.js');
-const { upsertEntry, getEntriesByKey, getEntriesByKeyPrefix, deleteEntry } = require('../../utils/database');
+const { upsertEntry, getEntriesByKey, deleteEntryByUser } = require('../../utils/database');
 const { createLogger } = require('../../utils/logger');
 const logger = createLogger('SLASH:note');
 
@@ -13,11 +13,10 @@ const MAX_NOTES_PER_GUILD = 5;
  * Returns the parsed note data or null if not found.
  */
 function getNoteByName(guildId, name) {
-  const key = `note_${guildId}_${name}`;
-  const entries = getEntriesByKey(key, guildId);
-  if (entries.length === 0) return null;
+  const entry = getEntriesByKey('note', guildId).find(e => e.userid === name);
+  if (!entry) return null;
   try {
-    return JSON.parse(entries[0].value);
+    return JSON.parse(entry.value);
   } catch (err) {
     logger.warn(`Corrupt note "${name}" in guild ${guildId}`);
     return null;
@@ -28,16 +27,14 @@ function getNoteByName(guildId, name) {
  * Save (upsert) a note object.
  */
 function saveNote(guildId, name, noteData) {
-  const key = `note_${guildId}_${name}`;
-  upsertEntry(key, guildId, name, JSON.stringify(noteData));
+  upsertEntry('note', guildId, name, JSON.stringify(noteData));
 }
 
 /**
  * Delete a note by name.
  */
 function deleteNoteByName(guildId, name) {
-  const key = `note_${guildId}_${name}`;
-  return deleteEntry(key, guildId);
+  return deleteEntryByUser('note', guildId, name);
 }
 
 /**
@@ -45,8 +42,7 @@ function deleteNoteByName(guildId, name) {
  */
 function getNextNoteId(guildId) {
   // Scan all note entries for this guild and extract the stored 'id' field
-  const prefix = `note_${guildId}_`;
-  const entries = getEntriesByKeyPrefix(prefix, guildId);
+  const entries = getEntriesByKey('note', guildId);
   const usedIds = entries.map(entry => {
     try { return JSON.parse(entry.value).id; } catch { return 0; }
   }).filter(id => typeof id === 'number' && id > 0);
@@ -62,8 +58,7 @@ function getNextNoteId(guildId) {
  * Count how many notes exist in a guild.
  */
 function countNotes(guildId) {
-  const prefix = `note_${guildId}_`;
-  const entries = getEntriesByKeyPrefix(prefix, guildId);
+  const entries = getEntriesByKey('note', guildId);
   return entries.length;
 }
 
@@ -322,8 +317,7 @@ module.exports = {
 
     // ---------- LIST ----------
     if (subcommand === 'list') {
-      const prefix = `note_${guildId}_`;
-      const entries = getEntriesByKeyPrefix(prefix, guildId);
+      const entries = getEntriesByKey('note', guildId);
       if (entries.length === 0) {
         return interaction.reply({ content: '📭 No notes stored yet.', flags: [MessageFlags.Ephemeral] });
       }

@@ -2,6 +2,7 @@
 const { SlashCommandBuilder, PermissionFlagsBits } = require('discord.js');
 const { createLogger } = require('../../utils/logger');
 const logger = createLogger('SLASH:ping');
+const { db } = require('../../utils/db');
 
 function formatUptime(seconds) {
   const days = Math.floor(seconds / 86400);
@@ -30,6 +31,9 @@ module.exports = {
     const guildCount = client.guilds.cache.size;
     const userCount = client.guilds.cache.reduce((acc, g) => acc + g.memberCount, 0);
     const memoryUsed = (process.memoryUsage().heapUsed / 1024 / 1024).toFixed(2);
+    const dbStart = process.hrtime.bigint();
+    db.prepare('SELECT 1').get();
+    const dbLatencyMs = (Number(process.hrtime.bigint() - dbStart) / 1e6).toFixed(2);
 
     const embed = {
       color: 0x27cbfe,
@@ -40,6 +44,7 @@ module.exports = {
         { name: 'Servers', value: `${guildCount}`, inline: true },
         { name: 'Users', value: `${userCount}`, inline: true },
         { name: 'Memory', value: `${memoryUsed} MB`, inline: true },
+        { name: 'Database Latency', value: `${dbLatencyMs} ms`, inline: true },
       ],
       footer: { text: `Bot is online and healthy` },
       timestamp: new Date().toISOString(),

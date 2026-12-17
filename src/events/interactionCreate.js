@@ -48,6 +48,21 @@ module.exports = {
   once: false,
   async execute(interaction) {
     if (!interaction.isButton()) return;
+    if (interaction.customId.startsWith('poll_vote_')) {
+      const polls = require('../utils/polls');
+      const [, , pollId, optionIndex] = interaction.customId.split('_');
+      const result = polls.castVote(Number(pollId), interaction.user.id, Number(optionIndex));
+      if (result === 'closed') {
+        return interaction.reply({ content: 'This poll is closed.', ephemeral: true });
+      }
+      if (result === 'invalid') {
+        return interaction.reply({ content: 'Invalid option.', ephemeral: true });
+      }
+      const poll = polls.getPoll(Number(pollId));
+      await interaction.update({ embeds: [polls.resultsEmbed(Number(pollId))], components: polls.pollButtons(poll) });
+      return interaction.followUp({ content: result === 'changed' ? 'Vote changed.' : 'Vote recorded.', ephemeral: true });
+    }
+
     if (!interaction.customId.startsWith('autorole_')) return;
 
     const parts = interaction.customId.split('_');

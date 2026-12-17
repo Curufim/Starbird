@@ -1,6 +1,6 @@
 // src/slashcommands/control/addbadword.js
 const { SlashCommandBuilder, PermissionFlagsBits } = require('discord.js');
-const { saveBadWords, loadBadWords } = require('../../utils/moderation');
+const { saveBadWords, loadBadWords, logModAction } = require('../../utils/moderation');
 const { createLogger } = require('../../utils/logger');
 const logger = createLogger('SLASH:addbadwords');
 
@@ -26,6 +26,7 @@ module.exports = {
     const currentWords = loadBadWords(guildId);
     const newWords = [...new Set([...currentWords, ...words])];
     saveBadWords(guildId, newWords);
+    logModAction(guildId, interaction.user.id, null, 'badword_add', null, newWords.length - currentWords.length);
     logger.info(`Added bad words to ${interaction.guild.name}: ${words}`);
     await interaction.reply(`<:Positive:1508838207838486579> Added bad words: ${words.join(', ')}`);
   },
