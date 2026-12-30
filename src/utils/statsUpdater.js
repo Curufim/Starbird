@@ -19,12 +19,31 @@ const msgCounters = new Map();           // guildId -> count since last update
 const voiceAccumulators = new Map();     // guildId -> ms since last update
 const pendingTimers = new Map();         // guildId -> timeout
 const guildRefs = new Map();             // guildId -> guild (for timers)
+const retryAttempts = new Map();         // guildId -> consecutive failures
+const lastEmbedSignatures = new Map();   // guildId -> content signature
+const updateChains = new Map();          // guildId -> serialized update promise
 
-const MIN_UPDATE_INTERVAL = 60 * 1000;   // at most one edit per minute
-const UPDATE_DEBOUNCE = 15 * 1000;       // coalesce bursts of activity
-const RETRY_INTERVAL = 5 * 60 * 1000;
+const MIN_UPDATE_INTERVAL = 60 * 1000;   // at most one routine edit per minute
+const COALESCE_INTERVAL = 60 * 1000;     // event bursts share one update
+const OPEN_VOICE_REFRESH_INTERVAL = 5 * 60 * 1000;
+const RETRY_BASE_INTERVAL = 60 * 1000;
+const RETRY_MAX_INTERVAL = 30 * 60 * 1000;
 const MSG_THRESHOLD = 10;
 const VOICE_THRESHOLD_MS = 10 * 60 * 1000;
+
+function retryDelay(attempt) {
+  return Math.min(
+    RETRY_MAX_INTERVAL,
+    RETRY_BASE_INTERVAL * (2 ** Math.max(0, attempt)));
+}
+
+function embedSignature(embed) {
+  if (!embed) return null;
+  // The footer timestamp changes on every render; excluding it lets an
+  // unchanged page skip a Discord edit entirely.
+  return JSON.stringify([embed.color || null, embed.title || null,
+    embed.description || null]);
+}
 
 function padRight(str, len) {
   return String(str).slice(0, len).padEnd(len, ' ');
@@ -65,7 +84,7 @@ async function resolveDisplayNames(guild, rows) {
 
 // Returns { ok: true, ... } or { ok: false, reason }. Callers must not
 // report success or clear the dirty flag when ok is false.
-async function updateStatsEmbed(guild) {
+async function updateStatsEmbedOnce(guild) {
   const channelId = config.get(`statsChannel_${guild.id}`);
   const messageId = config.get(`statsMessage_${guild.id}`);
   if (!channelId || !messageId) {
@@ -203,16 +222,25 @@ async function updateStatsEmbed(guild) {
       // network failures surface instead of posting duplicates.
       if (err?.code !== 10008) throw err;
     }
-    if (message) {
+    const signature = embedSignature(embed);
+    const existingSignature = lastEmbedSignatures.get(guild.id) ||
+      embedSignature(message?.embeds?.[0]);
+    let unchanged = false;
+    if (message && existingSignature === signature) {
+      unchanged = true;
+    } else if (message) {
       await message.edit({ embeds: [embed] });
     } else {
       const newMsg = await channel.send({ embeds: [embed] });
       config.set(`statsMessage_${guild.id}`, newMsg.id);
       message = newMsg;
     }
+    lastEmbedSignatures.set(guild.id, signature);
+    retryAttempts.delete(guild.id);
     lastUpdate.set(guild.id, Date.now());
     return {
       ok: true,
+      unchanged,
       channelId: channel.id,
       messageId: message.id,
       rows: statsMap.size,
@@ -226,6 +254,20 @@ async function updateStatsEmbed(guild) {
     logger.error(`Failed to update stats for ${guild.name}:`, error);
     return { ok: false, reason: error.message || String(error) };
   }
+}
+
+// Serialize edits per guild. An immediate voice-leave update requested
+// while another edit is in flight queues behind it and then renders the
+// newest data, instead of racing two Discord edits.
+function updateStatsEmbed(guild) {
+  const guildId = guild.id;
+  const previous = updateChains.get(guildId) || Promise.resolve();
+  const run = previous.catch(() => { }).then(() => updateStatsEmbedOnce(guild));
+  updateChains.set(guildId, run);
+  run.finally(() => {
+    if (updateChains.get(guildId) === run) updateChains.delete(guildId);
+  }).catch(() => { });
+  return run;
 }
 
 function markDirty(guildId) {
@@ -251,14 +293,20 @@ function scheduleTimer(guild, delay) {
   pendingTimers.set(guildId, timer);
 }
 
-// Mark the guild dirty and arrange an update. Bursts coalesce behind the
-// debounce/minimum interval, and a throttled update is retried by timer
-// instead of waiting for the next message or the hourly check.
-function scheduleStatsUpdate(guild) {
-  if (!guild?.id) return;
+// Mark the guild dirty and arrange an update. Routine events coalesce
+// for 60 seconds; the first event starts the window and later events do
+// not extend it. Voice leave/setup/manual paths bypass the window.
+function scheduleStatsUpdate(guild, { immediate = false } = {}) {
+  if (!guild?.id) return Promise.resolve(false);
   markDirty(guild.id);
+  guildRefs.set(guild.id, guild);
+  if (immediate) {
+    clearPendingTimer(guild.id);
+    return conditionalUpdate(guild, { force: true });
+  }
   const sinceLast = Date.now() - (lastUpdate.get(guild.id) || 0);
-  scheduleTimer(guild, Math.max(UPDATE_DEBOUNCE, MIN_UPDATE_INTERVAL - sinceLast));
+  scheduleTimer(guild, Math.max(COALESCE_INTERVAL, MIN_UPDATE_INTERVAL - sinceLast));
+  return Promise.resolve(false);
 }
 
 async function conditionalUpdate(guild, { force = false } = {}) {
@@ -274,11 +322,15 @@ async function conditionalUpdate(guild, { force = false } = {}) {
   clearPendingTimer(guildId);
   const result = await updateStatsEmbed(guild);
   if (!result.ok) {
-    // Stay dirty and retry; never report or record a false success.
+    // Stay dirty and retry with exponential backoff (1m, 2m, 4m, ...
+    // capped at 30m); never report or record a false success.
     markDirty(guildId);
-    scheduleTimer(guild, RETRY_INTERVAL);
+    const attempt = retryAttempts.get(guildId) || 0;
+    retryAttempts.set(guildId, attempt + 1);
+    scheduleTimer(guild, retryDelay(attempt));
     return false;
   }
+  retryAttempts.delete(guildId);
   statsDirty.set(guildId, false);
   msgCounters.set(guildId, 0);
   voiceAccumulators.set(guildId, 0);
@@ -322,5 +374,8 @@ module.exports = {
   addVoiceTime,
   hourlyUpdateIfDirty,
   refreshStatsIfNeeded,
+  retryDelay,
+  COALESCE_INTERVAL,
+  OPEN_VOICE_REFRESH_INTERVAL,
   MAX_DISPLAY_ROWS,
 };

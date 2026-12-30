@@ -2,7 +2,9 @@
 const { scheduleDaily } = require('../utils/scheduler');
 const { checkBirthdays } = require('../utils/birthdayChecker');
 const { cleanChannelPartial, cleanChannelTotal } = require('../utils/channelCleaner');
-const { updateStatsEmbed, refreshStatsIfNeeded } = require('../utils/statsUpdater');
+const {
+  updateStatsEmbed, refreshStatsIfNeeded, OPEN_VOICE_REFRESH_INTERVAL,
+} = require('../utils/statsUpdater');
 const { getEntriesByKey } = require('../utils/database');
 const { fetchAndCache } = require('../utils/inviteCache');
 const { syncNames } = require('../utils/nameSync');
@@ -105,7 +107,7 @@ module.exports = {
         await refreshStatsIfNeeded(guild)
           .catch(err => logger.error(`Stats error in ${guild.name}:`, err));
       }
-    }, 15 * 60_000);
+    }, OPEN_VOICE_REFRESH_INTERVAL);
 
     // Initial stats update after 10 seconds
     setTimeout(() => {

@@ -73,7 +73,7 @@ module.exports = {
         },
         {
           name: 'Voice Min Duration',
-          value: `${config.get(`voiceMinDuration_${guildId}`) || 30} minutes`,
+          value: `${config.get(`voiceMinDuration_${guildId}`) || 3} minutes`,
           inline: false,
         },
         {

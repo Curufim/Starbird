@@ -11,7 +11,10 @@ const { db } = require('../src/utils/db');
 const analytics = require('../src/utils/analytics');
 const { reconcileVoice } = require('../src/utils/voiceReconcile');
 const config = require('../src/utils/config');
-const { updateStatsEmbed } = require('../src/utils/statsUpdater');
+const {
+  updateStatsEmbed, scheduleStatsUpdate, retryDelay,
+  COALESCE_INTERVAL, OPEN_VOICE_REFRESH_INTERVAL,
+} = require('../src/utils/statsUpdater');
 
 const G = n => String(100000000000000000n + BigInt(n));
 const U = n => String(200000000000000000n + BigInt(n));
@@ -406,4 +409,43 @@ test('startup reconcile logs ongoing sessions; periodic reconcile does not repea
   });
   assert.equal(
     periodicLines.filter(line => line.includes('Voice session started')).length, 0);
+});
+
+test('statistics updates coalesce, publish immediately on demand, skip unchanged, back off', async () => {
+  assert.equal(COALESCE_INTERVAL, 60000);
+  assert.equal(OPEN_VOICE_REFRESH_INTERVAL, 5 * 60000);
+  assert.equal(retryDelay(0), 60000);
+  assert.equal(retryDelay(1), 120000);
+  assert.equal(retryDelay(2), 240000);
+  assert.equal(retryDelay(20), 30 * 60000);
+
+  const guildId = G(30), userId = U(30);
+  baseline(guildId, userId, 'messages', 7, Date.parse('2026-01-01T00:00:00.000Z'));
+  baseline(guildId, userId, 'voice_ms', 3600000, Date.parse('2026-01-01T00:00:00.000Z'));
+  let edits = 0;
+  const channel = {
+    id: 'stats-channel-30',
+    messages: {
+      fetch: async () => ({
+        id: 'stats-message-30',
+        embeds: [],
+        edit: async () => { edits++; },
+      }),
+    },
+    send: async () => ({ id: 'new-message-30' }),
+  };
+  const guild = {
+    id: guildId, name: 'Test',
+    members: { cache: new Map(), fetch: async () => null },
+    channels: { cache: new Map([[channel.id, channel]]), fetch: async () => null },
+  };
+  config.set(`statsChannel_${guildId}`, channel.id);
+  config.set(`statsMessage_${guildId}`, 'stats-message-30');
+
+  assert.equal(await scheduleStatsUpdate(guild, { immediate: true }), true);
+  assert.equal(edits, 1);
+  const unchanged = await updateStatsEmbed(guild);
+  assert.equal(unchanged.ok, true);
+  assert.equal(unchanged.unchanged, true);
+  assert.equal(edits, 1, 'unchanged embed must not be edited again');
 });

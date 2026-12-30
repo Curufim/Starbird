@@ -37,7 +37,7 @@ async function sendDurationMessage(guild, member, durationMs) {
   const channel = guild.channels.cache.get(channelId);
   if (!channel) return;
   const minutes = Math.floor(durationMs / 60000);
-  const minMinutes = config.get(`voiceMinDuration_${guild.id}`) || 30;
+  const minMinutes = config.get(`voiceMinDuration_${guild.id}`) || 3;
 
   if (minutes < minMinutes) {
     logger.info(`${member.displayName}: vc session was shorter than ${minMinutes} min --ignored`);
@@ -141,7 +141,10 @@ module.exports = {
           value: closedSession.durationMs,
           eventKey: `voice_leave:${closedSession.id}`,
         });
-        scheduleStatsUpdate(guild);
+        // A completed session is final data: publish immediately
+        // instead of waiting out the routine 60-second coalesce window.
+        scheduleStatsUpdate(guild, { immediate: true }).catch(err =>
+          logger.error(`Immediate stats update failed in ${guild.name}:`, err));
       }
     }
 

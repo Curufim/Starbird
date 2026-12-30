@@ -23,7 +23,7 @@ module.exports = {
 
     // No option → show current value
     if (minutesOption === null) {
-      const current = config.get(key) || 30;
+      const current = config.get(key) || 3;
       return interaction.reply(`📏 Current minimum voice log duration: **${current} minutes**.`);
     }
 
