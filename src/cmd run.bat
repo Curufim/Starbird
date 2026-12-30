@@ -1,3 +1,3 @@
 batch@echo off
-node C:\Users\Usuario\documents\meteion\src\index.js
+node C:\Users\lobat\documents\github\startbird\src\index.js
 pause
