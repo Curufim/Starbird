@@ -54,6 +54,25 @@ test('lifetime totals respect baseline as_of and include open voice', () => {
   assert.equal(stats.totalMusicMs, 165000);
 });
 
+test('legacy counters populate lifetime stats without baseline migration', () => {
+  const guildId = G(9), userId = U(9);
+  const insert = db.prepare(
+    `INSERT INTO entries (key, guild_id, user_id, value, updated_at)
+     VALUES (?, ?, ?, ?, ?)`);
+  insert.run('msg', guildId, userId, '42', iso(Date.now()));
+  insert.run('voice', guildId, userId, '3600000', iso(Date.now()));
+  insert.run('music', guildId, 'server', '120000', iso(Date.now()));
+
+  const stats = analytics.getLifetimeStats(guildId);
+  assert.equal(stats.users.get(userId).messages, 42);
+  assert.equal(stats.users.get(userId).voiceMs, 3600000);
+  assert.equal(stats.totalMusicMs, 120000);
+  const diagnostics = analytics.getStatsDiagnostics(guildId);
+  assert.equal(diagnostics.baselineRows, 0);
+  assert.equal(diagnostics.legacyCounters, 3);
+  assert.ok(diagnostics.otherGuildBaselineRows > 0);
+});
+
 test('voice join/move/leave is one continuous credited session', () => {
   const guildId = G(3), userId = U(3);
   const start = Date.parse('2026-02-01T00:00:00.000Z');

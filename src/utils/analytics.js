@@ -9,7 +9,7 @@
 //   legacy entries.voice_session record is migration input only and is
 //   deleted by voice reconciliation; it never credits time by itself.
 // - daily_stats: permanent per-day rollups, backfilled for missed days.
-const { db } = require('./db');
+const { db, DB_PATH, decode } = require('./db');
 const { createLogger } = require('./logger');
 const logger = createLogger('ANALYTICS');
 
@@ -305,10 +305,60 @@ function getLifetimeStats(guildId, now = Date.now()) {
         WHERE guild_id = ? AND type = 'music_played'`).get(gid);
   totalMusicMs += music.ms || 0;
 
+  // Legacy lifetime counters are a floor, not an additive source. This
+  // covers a populated meteion.db whose baseline migration never ran (or
+  // ran with the old key format) without double-counting baseline/events
+  // that already include the same totals.
+  const legacyKeys = new Map([
+    ['msg', 'messages'], [`msg_${gid}`, 'messages'],
+    ['voice', 'voiceMs'], [`voice_${gid}`, 'voiceMs'],
+    ['music', 'musicMs'], [`music_${gid}`, 'musicMs'],
+  ]);
+  for (const row of db.prepare(
+    `SELECT key, user_id, value FROM entries
+      WHERE guild_id = ? AND key IN ('msg', 'voice', 'music', ?, ?, ?)`)
+    .all(gid, `msg_${gid}`, `voice_${gid}`, `music_${gid}`)) {
+    const field = legacyKeys.get(row.key);
+    const value = Number(decode(row.value)) || 0;
+    if (!field || value <= 0) continue;
+    if (field === 'musicMs') totalMusicMs = Math.max(totalMusicMs, value);
+    else {
+      const stats = ensure(row.user_id);
+      stats[field] = Math.max(stats[field], value);
+    }
+  }
+
   for (const [userId, stats] of users) {
     if (!stats.messages && !stats.voiceMs) users.delete(userId);
   }
   return { users, totalMusicMs };
+}
+
+function getStatsDiagnostics(guildId) {
+  const gid = String(guildId);
+  const count = (sql, ...args) => db.prepare(sql).get(...args).n;
+  return {
+    guildId: gid,
+    dbPath: DB_PATH,
+    baselineRows: count(
+      'SELECT COUNT(*) AS n FROM baseline_counters WHERE guild_id = ?', gid),
+    messageEvents: count(
+      `SELECT COUNT(*) AS n FROM events
+        WHERE guild_id = ? AND type = 'message'`, gid),
+    voiceSessions: count(
+      'SELECT COUNT(*) AS n FROM voice_sessions WHERE guild_id = ?', gid),
+    dailyRows: count(
+      'SELECT COUNT(*) AS n FROM daily_stats WHERE guild_id = ?', gid),
+    legacyCounters: count(
+      `SELECT COUNT(*) AS n FROM entries
+        WHERE guild_id = ? AND key IN ('msg', 'voice', 'music', ?, ?, ?)`,
+      gid, `msg_${gid}`, `voice_${gid}`, `music_${gid}`),
+    otherGuildBaselineRows: count(
+      'SELECT COUNT(*) AS n FROM baseline_counters WHERE guild_id <> ?', gid),
+    otherGuildMessageEvents: count(
+      `SELECT COUNT(*) AS n FROM events
+        WHERE guild_id <> ? AND type = 'message'`, gid),
+  };
 }
 
 // --- Daily rollup (America/Sao_Paulo day boundaries) ---
@@ -555,6 +605,7 @@ module.exports = {
   hasOpenVoiceSessions,
   closeOrphanSessions,
   getLifetimeStats,
+  getStatsDiagnostics,
   rollupDay,
   rollupYesterday,
   rollupThroughYesterday,

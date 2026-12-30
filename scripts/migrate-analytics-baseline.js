@@ -11,10 +11,10 @@ db.exec('BEGIN');
 try {
   for (const r of rows) {
     let metric = null;
-    if (r.key === `msg_${r.guild_id}`) metric = 'messages';
-    else if (r.key === `voice_${r.guild_id}`) metric = 'voice_ms';
-    else if (r.key === `music_${r.guild_id}`) metric = 'music_ms';
-    else if (r.key === `invites_count_${r.guild_id}`) metric = 'invites';
+    if (r.key === 'msg' || r.key === `msg_${r.guild_id}`) metric = 'messages';
+    else if (r.key === 'voice' || r.key === `voice_${r.guild_id}`) metric = 'voice_ms';
+    else if (r.key === 'music' || r.key === `music_${r.guild_id}`) metric = 'music_ms';
+    else if (r.key === 'invites_count' || r.key === `invites_count_${r.guild_id}`) metric = 'invites';
     if (!metric) continue;
     ins.run(r.guild_id, r.user_id, metric, Number(decode(r.value)) || 0, asOf);
     n++;

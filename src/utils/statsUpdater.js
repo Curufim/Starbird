@@ -88,6 +88,21 @@ async function updateStatsEmbed(guild) {
     // Baseline + post-baseline events/sessions; open voice sessions
     // count up to now (see analytics.getLifetimeStats).
     const { users: statsMap, totalMusicMs } = analytics.getLifetimeStats(guild.id);
+    const diagnostics = analytics.getStatsDiagnostics(guild.id);
+    const totalMessagesAll = [...statsMap.values()]
+      .reduce((sum, row) => sum + row.messages, 0);
+    const totalVoiceMsAll = [...statsMap.values()]
+      .reduce((sum, row) => sum + row.voiceMs, 0);
+    if (statsMap.size === 0 && totalMusicMs === 0) {
+      logger.warn(
+        `[${guild.name}] Statistics query returned no rows for guild ${guild.id} ` +
+        `from ${diagnostics.dbPath}: baseline=${diagnostics.baselineRows}, ` +
+        `messageEvents=${diagnostics.messageEvents}, ` +
+        `voiceSessions=${diagnostics.voiceSessions}, ` +
+        `daily=${diagnostics.dailyRows}, legacy=${diagnostics.legacyCounters}; ` +
+        `otherGuildBaseline=${diagnostics.otherGuildBaselineRows}, ` +
+        `otherGuildMessageEvents=${diagnostics.otherGuildMessageEvents}`);
+    }
 
     let embed;
     if (statsMap.size === 0 && totalMusicMs === 0) {
@@ -196,7 +211,17 @@ async function updateStatsEmbed(guild) {
       message = newMsg;
     }
     lastUpdate.set(guild.id, Date.now());
-    return { ok: true, channelId: channel.id, messageId: message.id };
+    return {
+      ok: true,
+      channelId: channel.id,
+      messageId: message.id,
+      rows: statsMap.size,
+      totalMessages: totalMessagesAll,
+      totalVoiceMs: totalVoiceMsAll,
+      totalMusicMs,
+      noData: statsMap.size === 0 && totalMusicMs === 0,
+      diagnostics,
+    };
   } catch (error) {
     logger.error(`Failed to update stats for ${guild.name}:`, error);
     return { ok: false, reason: error.message || String(error) };

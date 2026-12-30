@@ -148,4 +148,4 @@ function exportConfigJson() {
   return out;
 }
 
-module.exports = { db, encode, decode, splitConfigKey, exportDatabaseJson, exportConfigJson };
+module.exports = { db, DB_PATH, encode, decode, splitConfigKey, exportDatabaseJson, exportConfigJson };

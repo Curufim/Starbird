@@ -91,7 +91,13 @@ async function ensureStatsChannel(guild, { reset = false } = {}) {
       detail: `#${channel.name}${reset ? `, cleared ${cleared}` : ''}, stats update failed: ${populated.reason}`,
     };
   }
-  return { step: 'Statistics channel', status, detail: `#${channel.name}${reset ? `, cleared ${cleared}` : ''}, statistics populated` };
+  const populatedDetail = populated.noData
+    ? `no statistics rows for guild ${guild.id} in ${populated.diagnostics.dbPath} ` +
+      `(baseline ${populated.diagnostics.baselineRows}, messages ${populated.diagnostics.messageEvents}, ` +
+      `voice ${populated.diagnostics.voiceSessions}, legacy ${populated.diagnostics.legacyCounters}; ` +
+      `other guilds baseline ${populated.diagnostics.otherGuildBaselineRows})`
+    : `statistics populated (${populated.rows} rows)`;
+  return { step: 'Statistics channel', status, detail: `#${channel.name}${reset ? `, cleared ${cleared}` : ''}, ${populatedDetail}` };
 }
 
 async function ensureDefaultRole(guild) {
