@@ -3,6 +3,7 @@ const { createLogger } = require('../utils/logger');
 const config = require('../utils/config');
 const { scheduleStatsUpdate } = require('../utils/statsUpdater');
 const analytics = require('../utils/analytics');
+const { logVoiceSessionStart } = require('../utils/voiceSessionLog');
 const logger = createLogger('EVENT:voiceStateUpdate');
 
 async function ensureFalanteRole(guild) {
@@ -56,30 +57,36 @@ module.exports = {
   once: false,
   async execute(oldState, newState) {
     const member = newState.member || oldState.member;
-    if (!member || member.user.bot) return;
-    const guild = member.guild;
-    if (!guild.available || !guild.members.me) return;
-    const userId = member.id;
+    const guild = newState.guild || oldState.guild || member?.guild;
+    if (!guild) return;
+    // Analytics must not depend on the member being cached: the voice
+    // state itself carries the user id. An uncached member previously
+    // dropped the join/leave entirely while text kept logging.
+    const userId = newState.id || oldState.id || member?.id;
+    if (!userId || member?.user?.bot || userId === guild.members?.me?.id) return;
     const guildId = guild.id;
+    const now = Date.now();
+    const sessionLogDetails = source => ({
+      source,
+      userName: member?.displayName || member?.user?.tag || member?.user?.username || null,
+      guildName: guild.name || null,
+      channelName: newState.channel?.name ||
+        guild.channels?.cache?.get(newState.channelId)?.name || null,
+    });
 
-    const role = await ensureFalanteRole(guild);
-    if (role) {
-      try {
-        if (!oldState.channelId && newState.channelId) {
-          if (!member.roles.cache.has(role.id)) await member.roles.add(role, 'Entered voice');
-        } else if (oldState.channelId && !newState.channelId) {
-          if (member.roles.cache.has(role.id)) await member.roles.remove(role, 'Left voice');
-        }
-      } catch (err) { logger.error(`Falante error: ${err}`); }
-    }
-
+    // Record analytics synchronously, before any awaited role API call.
+    // Awaiting Falante first let a quick join->leave invert (leave found
+    // no session, then join created a stuck-open one) and skewed every
+    // timestamp by the role request latency.
     // voice_sessions is the sole credited record. Join is idempotent,
     // a channel move keeps the same continuous session, and leave
     // credits exactly that session's duration. Event keys make a
     // duplicate bot instance harmless.
+    let closedSession = null;
     if (!oldState.channelId && newState.channelId) {
-      const session = analytics.voiceJoin(guildId, userId, newState.channelId);
+      const session = analytics.voiceJoin(guildId, userId, newState.channelId, { startedAt: now });
       if (session?.created) {
+        logVoiceSessionStart(session, sessionLogDetails('join'));
         analytics.logEvent('voice_join', {
           guildId, userId, channelId: newState.channelId,
           eventKey: `voice_join:${session.id}`,
@@ -90,6 +97,7 @@ module.exports = {
                oldState.channelId !== newState.channelId) {
       const session = analytics.voiceMove(guildId, userId, newState.channelId);
       if (session?.created) {
+        logVoiceSessionStart(session, sessionLogDetails('recovered-move'));
         analytics.logEvent('voice_join', {
           guildId, userId, channelId: newState.channelId,
           meta: { recovered: true },
@@ -107,7 +115,7 @@ module.exports = {
     }
 
     if (!oldState.streaming && newState.streaming && newState.channelId) {
-      const session = analytics.voiceStreamStart(guildId, userId);
+      const session = analytics.voiceStreamStart(guildId, userId, { startedAt: now });
       if (session) {
         analytics.logEvent('stream_start', {
           guildId, userId, channelId: newState.channelId,
@@ -116,7 +124,7 @@ module.exports = {
       }
     } else if (oldState.streaming && !newState.streaming) {
       const before = analytics.getOpenVoiceSession(guildId, userId);
-      const streamedMs = analytics.voiceStreamStop(guildId, userId);
+      const streamedMs = analytics.voiceStreamStop(guildId, userId, { endedAt: now });
       if (before?.streamStartedAt) {
         analytics.logEvent('stream_stop', {
           guildId, userId, channelId: oldState.channelId, value: streamedMs,
@@ -126,15 +134,32 @@ module.exports = {
     }
 
     if (oldState.channelId && !newState.channelId) {
-      const session = analytics.voiceLeave(guildId, userId);
-      if (session) {
+      closedSession = analytics.voiceLeave(guildId, userId, { endedAt: now });
+      if (closedSession) {
         analytics.logEvent('voice_leave', {
           guildId, userId, channelId: oldState.channelId,
-          value: session.durationMs,
-          eventKey: `voice_leave:${session.id}`,
+          value: closedSession.durationMs,
+          eventKey: `voice_leave:${closedSession.id}`,
         });
         scheduleStatsUpdate(guild);
-        await sendDurationMessage(guild, member, session.durationMs);
+      }
+    }
+
+    // Role/duration-message work is presentation only and runs after
+    // the session record is settled; it needs a cached member.
+    if (member && guild.available) {
+      const role = await ensureFalanteRole(guild);
+      if (role) {
+        try {
+          if (!oldState.channelId && newState.channelId) {
+            if (!member.roles.cache.has(role.id)) await member.roles.add(role, 'Entered voice');
+          } else if (oldState.channelId && !newState.channelId) {
+            if (member.roles.cache.has(role.id)) await member.roles.remove(role, 'Left voice');
+          }
+        } catch (err) { logger.error(`Falante error: ${err}`); }
+      }
+      if (closedSession) {
+        await sendDurationMessage(guild, member, closedSession.durationMs);
       }
     }
   },

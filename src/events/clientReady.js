@@ -80,12 +80,19 @@ module.exports = {
     const analytics = require('../utils/analytics');
     const { reconcileVoice } = require('../utils/voiceReconcile');
     try {
-      reconcileVoice(client);
+      reconcileVoice(client, Date.now(), { startup: true });
       const maintenance = analytics.maintainAnalytics();
       if (!maintenance.rolled) logger.error('Analytics rollup backfill failed; prune skipped');
     } catch (err) {
       logger.error('Voice/analytics startup maintenance failed:', err);
     }
+    // Self-heal missed voiceStateUpdate deliveries (gateway reconnect,
+    // guild unavailable at startup): without this a missed join/leave
+    // diverged until the next restart. Five minutes bounds the error.
+    setInterval(() => {
+      try { reconcileVoice(client); }
+      catch (err) { logger.error('Periodic voice reconciliation failed:', err); }
+    }, 5 * 60_000);
     scheduleDaily(7, 0, () => {
       const maintenance = analytics.maintainAnalytics();
       if (!maintenance.rolled) logger.error('Daily analytics rollup failed; prune skipped');
