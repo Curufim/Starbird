@@ -76,14 +76,22 @@ async function ensureStatsChannel(guild, { reset = false } = {}) {
   const existingMsgId = config.get(`statsMessage_${guild.id}`);
   let msg = existingMsgId && !reset
     ? await channel.messages.fetch(existingMsgId).catch(() => null) : null;
-  if (msg) {
-    await msg.edit({ embeds: [statsEmbed()] }).catch(() => {});
-  } else {
+  if (!msg) {
     msg = await channel.send({ embeds: [statsEmbed()] });
   }
   config.set(`statsChannel_${guild.id}`, channel.id);
   config.set(`statsMessage_${guild.id}`, msg.id);
-  return { step: 'Statistics channel', status, detail: `#${channel.name}${reset ? `, cleared ${cleared}` : ''}` };
+  // Populate immediately instead of leaving the placeholder embed until
+  // the next threshold/hourly update, and report a failed populate.
+  const { updateStatsEmbed } = require('./statsUpdater');
+  const populated = await updateStatsEmbed(guild);
+  if (!populated.ok) {
+    return {
+      step: 'Statistics channel', status: 'partial',
+      detail: `#${channel.name}${reset ? `, cleared ${cleared}` : ''}, stats update failed: ${populated.reason}`,
+    };
+  }
+  return { step: 'Statistics channel', status, detail: `#${channel.name}${reset ? `, cleared ${cleared}` : ''}, statistics populated` };
 }
 
 async function ensureDefaultRole(guild) {

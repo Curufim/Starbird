@@ -1,6 +1,7 @@
 # Meteion Analytics Design
 
-Status: designed 2026-12-16, implementation deferred until OP calls for it.
+Status: designed 2026-12-16; implemented, with statistics/voice/rollup
+repairs applied 2026-12-29. `src/meteion.db` is the default database.
 Scope set by OP. Excluded by OP: message length distribution, attachment and
 link frequency, mute/deafen time, command usage per command/user, presence
 (online time and status), any visual change to the statistics embed.
@@ -8,7 +9,10 @@ Message content is never stored; metadata only.
 
 ## Principles
 
-1. Append-only event log is the source of truth. Counters become queries.
+1. Append-only event log is the source of truth for messages/music.
+   `voice_sessions` is the sole credited voice record; the legacy
+   `entries.voice_session` value is consumed once at startup and deleted.
+   Counters become queries.
 2. Existing lifetime counters are preserved as baseline rows so the current
    statistics embed shows identical numbers after implementation.
 3. The statistics embed does not change visually. Same channel, table,
@@ -28,8 +32,11 @@ CREATE TABLE events (
   type       TEXT NOT NULL,        -- see event types
   value      INTEGER,              -- duration ms, count delta, etc.
   target_id  TEXT,                 -- second user (mention, reply, inviter)
-  meta       TEXT                  -- JSON, type-specific small fields
+  meta       TEXT,                 -- JSON, type-specific small fields
+  event_key  TEXT                  -- unique dedupe key when available
 );
+CREATE UNIQUE INDEX idx_events_event_key
+  ON events (event_key) WHERE event_key IS NOT NULL;
 CREATE INDEX idx_events_guild_ts   ON events (guild_id, ts);
 CREATE INDEX idx_events_guild_type ON events (guild_id, type, ts);
 CREATE INDEX idx_events_user       ON events (guild_id, user_id, ts);
@@ -41,9 +48,13 @@ CREATE TABLE voice_sessions (
   channel_id TEXT NOT NULL,
   started_at TEXT NOT NULL,
   ended_at   TEXT,                 -- NULL while open
-  streamed_ms INTEGER NOT NULL DEFAULT 0
+  streamed_ms INTEGER NOT NULL DEFAULT 0,
+  stream_started_at TEXT,          -- persisted across restarts
+  end_reason TEXT
 );
 CREATE INDEX idx_voice_guild_time ON voice_sessions (guild_id, started_at);
+CREATE UNIQUE INDEX idx_voice_one_open
+  ON voice_sessions (guild_id, user_id) WHERE ended_at IS NULL;
 
 CREATE TABLE daily_stats (
   day        TEXT NOT NULL,        -- YYYY-MM-DD, America/Sao_Paulo
@@ -54,6 +65,7 @@ CREATE TABLE daily_stats (
   voice_sessions INTEGER NOT NULL DEFAULT 0,
   reactions_given    INTEGER NOT NULL DEFAULT 0,
   reactions_received INTEGER NOT NULL DEFAULT 0,
+  music_ms           INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (day, guild_id, user_id)
 );
 
@@ -126,22 +138,28 @@ analytics can never break a command or event handler.
 1. Snapshot database (existing script).
 2. Copy current `msg_<guild>`, `voice_<guild>`, `music_<guild>`,
    `invites_count_<guild>` entries into baseline_counters with as_of = now.
-3. Lifetime total = baseline + SUM(events since as_of). Statistics embed
-   query updated to this formula; rendered output identical.
+3. Lifetime total = baseline + message/music events strictly after
+   `as_of` + voice-session overlap strictly after `as_of`. Open voice
+   sessions count up to the query instant. Statistics embed and graph
+   share this query.
 4. Legacy counter increments may then be retired, or kept as a cross-check
    for one release and removed after totals match.
 
 ## Rollups
 
-Nightly job (existing scheduler, ~04:00 America/Sao_Paulo) aggregates the
-previous day into daily_stats. Idempotent: delete-and-reinsert per day, safe
-to rerun. Voice ms attributed to the day the session started; sessions
-crossing midnight are not split (documented simplification).
+Nightly job (existing scheduler, ~04:00 America/Sao_Paulo) aggregates
+completed days into daily_stats and backfills missed days at startup and
+on each run. Idempotent: delete-and-reinsert per day, safe to rerun while
+raw events remain. Voice ms is split by actual session overlap with each
+America/Sao_Paulo day; the session count is attributed to its start day.
 
 ## Retention
 
-- events: keep 13 months, then prune daily alongside the 04:00 rollup (`pruneOldEvents`, implemented 2026-12-17). Rollups and voice_sessions
-  permanent. At expected volume the whole database stays under tens of MB.
+- events: keep 13 months, then prune daily alongside the 04:00 rollup.
+  Pruning first rolls up affected days, then folds message/music totals
+  into baseline_counters and advances `as_of`, so lifetime totals do not
+  decrease. Rollups and voice_sessions are permanent. At expected volume
+  the whole database stays under tens of MB.
 - Weekly snapshot already covers backup.
 
 ## Analysis surface (no embed changes)

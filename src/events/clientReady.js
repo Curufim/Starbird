@@ -2,7 +2,7 @@
 const { scheduleDaily } = require('../utils/scheduler');
 const { checkBirthdays } = require('../utils/birthdayChecker');
 const { cleanChannelPartial, cleanChannelTotal } = require('../utils/channelCleaner');
-const { updateStatsEmbed, hourlyUpdateIfDirty } = require('../utils/statsUpdater');
+const { updateStatsEmbed, refreshStatsIfNeeded } = require('../utils/statsUpdater');
 const { getEntriesByKey } = require('../utils/database');
 const { fetchAndCache } = require('../utils/inviteCache');
 const { syncNames } = require('../utils/nameSync');
@@ -73,19 +73,42 @@ module.exports = {
     syncNames(client).catch(err => logger.error('Name sync error:', err));
     setInterval(() => syncNames(client).catch(err => logger.error('Name sync error:', err)), 3600_000);
 
-    // Hourly update if dirty
+    // Reconcile voice before statistics/rollups so sessions that ended
+    // during downtime are credited once, from voice_sessions only.
+    // Maintenance backfills missed daily rollups and prunes raw events
+    // only after folding lifetime totals into baseline counters.
+    const analytics = require('../utils/analytics');
+    const { reconcileVoice } = require('../utils/voiceReconcile');
+    try {
+      reconcileVoice(client);
+      const maintenance = analytics.maintainAnalytics();
+      if (!maintenance.rolled) logger.error('Analytics rollup backfill failed; prune skipped');
+    } catch (err) {
+      logger.error('Voice/analytics startup maintenance failed:', err);
+    }
+    scheduleDaily(7, 0, () => {
+      const maintenance = analytics.maintainAnalytics();
+      if (!maintenance.rolled) logger.error('Daily analytics rollup failed; prune skipped');
+    }); // 04:00 America/Sao_Paulo
+
+    // Refresh when dirty or while voice sessions are open, so current
+    // voice time does not freeze until somebody leaves.
     setInterval(async () => {
-      logger.info('Running hourly stats update (if dirty)...');
       for (const guild of client.guilds.cache.values()) {
-        await hourlyUpdateIfDirty(guild).catch(err => logger.error(`Stats error in ${guild.name}:`, err));
+        await refreshStatsIfNeeded(guild)
+          .catch(err => logger.error(`Stats error in ${guild.name}:`, err));
       }
-    }, 3600_000);
+    }, 15 * 60_000);
 
     // Initial stats update after 10 seconds
     setTimeout(() => {
       logger.info('Running initial stats update...');
       for (const guild of client.guilds.cache.values()) {
-        updateStatsEmbed(guild).catch(err => logger.error(`Initial stats update error in ${guild.name}:`, err));
+        updateStatsEmbed(guild)
+          .then(result => {
+            if (!result.ok) logger.warn(`Initial stats update skipped in ${guild.name}: ${result.reason}`);
+          })
+          .catch(err => logger.error(`Initial stats update error in ${guild.name}:`, err));
       }
     }, 10_000);
 
@@ -98,10 +121,6 @@ module.exports = {
     // announcements within 36 hours cover offline periods).
     checkBirthdays(client).catch(err => logger.error('Birthday check error:', err));
     setInterval(() => checkBirthdays(client).catch(err => logger.error('Birthday check error:', err)), 3600_000);
-    const analytics = require('../utils/analytics');
-    const { reconcileVoice } = require('../utils/voiceReconcile');
-    reconcileVoice(client);
-    scheduleDaily(7, 0, () => { analytics.rollupYesterday(); analytics.pruneOldEvents(); }); // 04:00 America/Sao_Paulo
 
     // Channel cleanup at 9:05 UTC
     scheduleDaily(9, 5, async () => {

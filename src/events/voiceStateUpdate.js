@@ -1,13 +1,9 @@
 // src/events/voiceStateUpdate.js
 const { createLogger } = require('../utils/logger');
 const config = require('../utils/config');
-const { setVoiceSession, getVoiceSession, deleteVoiceSession } = require('../utils/database');
-const { addVoiceTime, conditionalUpdate } = require('../utils/statsUpdater');
+const { scheduleStatsUpdate } = require('../utils/statsUpdater');
 const analytics = require('../utils/analytics');
-const streamStarts = new Map();
 const logger = createLogger('EVENT:voiceStateUpdate');
-
-const voiceSessions = new Map();
 
 async function ensureFalanteRole(guild) {
   const botMember = guild.members.me;
@@ -34,27 +30,11 @@ async function ensureFalanteRole(guild) {
   return role;
 }
 
-async function startSession(guildId, userId) {
-  const now = Date.now();
-  voiceSessions.set(`${guildId}-${userId}`, now);
-  try { setVoiceSession(guildId, userId, now); } catch { }
-}
-
-async function endSession(guildId, userId) {
-  const memKey = `${guildId}-${userId}`;
-  let startTime = voiceSessions.get(memKey);
-  if (startTime) voiceSessions.delete(memKey);
-  else startTime = getVoiceSession(guildId, userId);
-  try { deleteVoiceSession(guildId, userId); } catch { }
-  return startTime;
-}
-
-async function sendDurationMessage(guild, member, startTime) {
+async function sendDurationMessage(guild, member, durationMs) {
   const channelId = config.get(`voiceLogChannel_${guild.id}`);
   if (!channelId) return;
   const channel = guild.channels.cache.get(channelId);
   if (!channel) return;
-  const durationMs = Date.now() - startTime;
   const minutes = Math.floor(durationMs / 60000);
   const minMinutes = config.get(`voiceMinDuration_${guild.id}`) || 30;
 
@@ -63,12 +43,12 @@ async function sendDurationMessage(guild, member, startTime) {
     return;
   }
 
-  const message = await channel.send(`<:telephone:1508838089416511558> **${member.displayName}** was in vc for ${minutes} minutes`);  
+  const message = await channel.send(`<:telephone:1508838089416511558> **${member.displayName}** was in vc for ${minutes} minutes`);
   setTimeout(() => {
-    message.delete().catch(console.error); // .catch() handles errors if the message is already deleted
-  }, 60000); //delete msg after 60 seconds
+    message.delete().catch(console.error);
+  }, 60000);
 
-  logger.info(`${member.displayName}}: had a vc session of ${minutes} min`);
+  logger.info(`${member.displayName}: had a vc session of ${minutes} min`);
 }
 
 module.exports = {
@@ -93,38 +73,68 @@ module.exports = {
       } catch (err) { logger.error(`Falante error: ${err}`); }
     }
 
-    // Analytics: sessions, moves, streams
+    // voice_sessions is the sole credited record. Join is idempotent,
+    // a channel move keeps the same continuous session, and leave
+    // credits exactly that session's duration. Event keys make a
+    // duplicate bot instance harmless.
     if (!oldState.channelId && newState.channelId) {
-      analytics.voiceJoin(guildId, userId, newState.channelId);
-      analytics.logEvent('voice_join', { guildId, userId, channelId: newState.channelId });
-    } else if (oldState.channelId && newState.channelId && oldState.channelId !== newState.channelId) {
-      analytics.voiceLeave(guildId, userId);
-      analytics.voiceJoin(guildId, userId, newState.channelId);
-      analytics.logEvent('voice_move', { guildId, userId, channelId: newState.channelId, meta: { from: oldState.channelId } });
-    }
-    if (!oldState.streaming && newState.streaming) {
-      streamStarts.set(`${guildId}-${userId}`, Date.now());
-      analytics.logEvent('stream_start', { guildId, userId, channelId: newState.channelId });
-    } else if (oldState.streaming && !newState.streaming) {
-      const started = streamStarts.get(`${guildId}-${userId}`);
-      streamStarts.delete(`${guildId}-${userId}`);
-      if (started) analytics.voiceStreamed(guildId, userId, Date.now() - started);
-      analytics.logEvent('stream_stop', { guildId, userId, channelId: oldState.channelId });
+      const session = analytics.voiceJoin(guildId, userId, newState.channelId);
+      if (session?.created) {
+        analytics.logEvent('voice_join', {
+          guildId, userId, channelId: newState.channelId,
+          eventKey: `voice_join:${session.id}`,
+        });
+      }
+      scheduleStatsUpdate(guild);
+    } else if (oldState.channelId && newState.channelId &&
+               oldState.channelId !== newState.channelId) {
+      const session = analytics.voiceMove(guildId, userId, newState.channelId);
+      if (session?.created) {
+        analytics.logEvent('voice_join', {
+          guildId, userId, channelId: newState.channelId,
+          meta: { recovered: true },
+          eventKey: `voice_join:${session.id}`,
+        });
+      } else if (session) {
+        analytics.logEvent('voice_move', {
+          guildId, userId, channelId: newState.channelId,
+          meta: { from: oldState.channelId },
+          // A duplicate delivery of the same move lands in the same
+          // minute bucket; the session channel update itself is exact.
+          eventKey: `voice_move:${session.id}:${oldState.channelId}:${newState.channelId}:${Math.floor(Date.now() / 60000)}`,
+        });
+      }
     }
 
-    if (!oldState.channelId && newState.channelId) {
-      await startSession(guildId, userId);
-    } else if (oldState.channelId && !newState.channelId) {
-      analytics.voiceLeave(guildId, userId);
-      const startTime = await endSession(guildId, userId);
-      if (startTime) {
-        await sendDurationMessage(guild, member, startTime);
-        const durationMs = Date.now() - startTime;
-        analytics.logEvent('voice_leave', { guildId, userId, channelId: oldState.channelId, value: durationMs });
-        // Event‑driven stats update
-        if (addVoiceTime(guildId, durationMs)) {
-          conditionalUpdate(guild).catch(() => { });
-        }
+    if (!oldState.streaming && newState.streaming && newState.channelId) {
+      const session = analytics.voiceStreamStart(guildId, userId);
+      if (session) {
+        analytics.logEvent('stream_start', {
+          guildId, userId, channelId: newState.channelId,
+          eventKey: `stream_start:${session.id}:${session.streamStartedAt}`,
+        });
+      }
+    } else if (oldState.streaming && !newState.streaming) {
+      const before = analytics.getOpenVoiceSession(guildId, userId);
+      const streamedMs = analytics.voiceStreamStop(guildId, userId);
+      if (before?.streamStartedAt) {
+        analytics.logEvent('stream_stop', {
+          guildId, userId, channelId: oldState.channelId, value: streamedMs,
+          eventKey: `stream_stop:${before.id}:${before.streamStartedAt}`,
+        });
+      }
+    }
+
+    if (oldState.channelId && !newState.channelId) {
+      const session = analytics.voiceLeave(guildId, userId);
+      if (session) {
+        analytics.logEvent('voice_leave', {
+          guildId, userId, channelId: oldState.channelId,
+          value: session.durationMs,
+          eventKey: `voice_leave:${session.id}`,
+        });
+        scheduleStatsUpdate(guild);
+        await sendDurationMessage(guild, member, session.durationMs);
       }
     }
   },

@@ -72,28 +72,11 @@ function statisticsGraph(rows, playbackMs) {
 }
 
 async function statisticsData(guild) {
-  const map = new Map();
-  const add = (userId, field, amount) => {
-    const cur = map.get(userId) || { messages: 0, voiceMs: 0 };
-    cur[field] += amount;
-    map.set(userId, cur);
-  };
-  let playbackMs = 0;
-  for (const r of db.prepare('SELECT user_id, metric, value FROM baseline_counters WHERE guild_id = ?').all(guild.id)) {
-    if (r.metric === 'messages') add(r.user_id, 'messages', r.value);
-    else if (r.metric === 'voice_ms') add(r.user_id, 'voiceMs', r.value);
-    else if (r.metric === 'music_ms') playbackMs += r.value;
-  }
-  for (const r of db.prepare(
-    "SELECT user_id, COUNT(*) AS n FROM events WHERE guild_id = ? AND type = 'message' GROUP BY user_id").all(guild.id)) {
-    add(r.user_id, 'messages', r.n);
-  }
-  for (const r of db.prepare(
-    "SELECT user_id, COALESCE(SUM(value),0) AS ms FROM events WHERE guild_id = ? AND type = 'voice_leave' GROUP BY user_id").all(guild.id)) {
-    add(r.user_id, 'voiceMs', r.ms);
-  }
-  playbackMs += db.prepare(
-    "SELECT COALESCE(SUM(value),0) AS ms FROM events WHERE guild_id = ? AND type = 'music_played'").get(guild.id).ms;
+  // Same lifetime source as the statistics embed: baseline counters plus
+  // post-baseline deduplicated message events and voice-session overlap
+  // (open sessions count up to now).
+  const { users: map, totalMusicMs: playbackMs } =
+    require('./analytics').getLifetimeStats(guild.id);
   const rows = [];
   for (const [userId, stats] of map) {
     if (!stats.messages && !stats.voiceMs) continue;

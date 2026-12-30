@@ -1,59 +1,161 @@
-// Startup reconciliation: Discord reports who is in voice now, not when
-// they joined. Sessions open before downtime keep their original start;
-// users found in voice with no open session joined while the bot was
-// offline and are started at detection time, marked recovered. Their
-// true join time is unknowable; downtime portion is not counted.
+// Startup reconciliation against Discord's current voice states.
+// voice_sessions is the only credited record. Legacy entries.voice_session
+// rows are consumed once here (seeded when sane, purged when stale) and
+// then deleted, so they can never credit a second, divergent duration.
 const { db } = require('./db');
+const { decode } = require('./db');
 const analytics = require('./analytics');
-const { setVoiceSession, getVoiceSession, deleteVoiceSession } = require('./database');
 const { createLogger } = require('./logger');
 const logger = createLogger('VOICE_RECONCILE');
 
-function reconcileVoice(client) {
-  let recovered = 0, continued = 0, closed = 0;
+const DAY_MS = 86400000;
+const LEGACY_PRESENT_MAX_AGE_MS = 7 * DAY_MS;
+const LEGACY_ABSENT_MAX_AGE_MS = DAY_MS;
+
+function legacyStartMs(row) {
+  const value = decode(row.value);
+  const ms = Number(value);
+  return Number.isFinite(ms) && ms > 0 ? ms : null;
+}
+
+function deleteLegacy(row) {
+  db.prepare('DELETE FROM entries WHERE id = ?').run(row.id);
+}
+
+function logJoin(session, recovered) {
+  if (!session?.created) return;
+  analytics.logEvent('voice_join', {
+    guildId: session.guildId,
+    userId: session.userId,
+    channelId: session.channelId,
+    meta: recovered ? { recovered: true } : null,
+    eventKey: `voice_join:${session.id}`,
+  });
+}
+
+function logLeave(session, recovered) {
+  if (!session) return;
+  analytics.logEvent('voice_leave', {
+    guildId: session.guildId,
+    userId: session.userId,
+    channelId: session.channelId,
+    value: session.durationMs,
+    meta: recovered ? { recovered: true } : null,
+    eventKey: `voice_leave:${session.id}`,
+  });
+}
+
+function reconcileVoice(client, now = Date.now()) {
+  let recovered = 0, continued = 0, closed = 0, legacyPurged = 0;
+  const knownGuildIds = new Set();
+
   for (const guild of client.guilds.cache.values()) {
+    knownGuildIds.add(String(guild.id));
     const present = new Map();
     for (const state of guild.voiceStates.cache.values()) {
       if (!state.channelId || state.member?.user?.bot) continue;
-      present.set(state.id, state.channelId);
+      present.set(String(state.id), {
+        channelId: String(state.channelId),
+        streaming: !!state.streaming,
+      });
     }
-    const open = db.prepare(
-      'SELECT user_id FROM voice_sessions WHERE guild_id = ? AND ended_at IS NULL')
-      .all(guild.id).map(r => r.user_id);
-    const openSet = new Set(open);
 
-    for (const [userId, channelId] of present) {
+    // Consume the legacy record first. A sane legacy start seeds the
+    // authoritative session; a stale one is discarded rather than
+    // crediting days or weeks from an abandoned entry.
+    const legacyRows = db.prepare(
+      `SELECT id, user_id, value FROM entries
+        WHERE key = 'voice_session' AND guild_id = ?`).all(String(guild.id));
+    for (const row of legacyRows) {
+      const userId = String(row.user_id);
+      const startedMs = legacyStartMs(row);
+      const ageMs = startedMs === null ? Infinity : now - startedMs;
+      const current = present.get(userId);
+      const open = analytics.getOpenVoiceSession(guild.id, userId);
+      if (!open && startedMs !== null && ageMs >= 0) {
+        if (current && ageMs <= LEGACY_PRESENT_MAX_AGE_MS) {
+          logJoin(analytics.voiceJoin(guild.id, userId, current.channelId, {
+            startedAt: startedMs,
+          }), true);
+          recovered++;
+        } else if (!current && ageMs <= LEGACY_ABSENT_MAX_AGE_MS) {
+          const session = analytics.voiceJoin(guild.id, userId, 'unknown', {
+            startedAt: startedMs,
+          });
+          logJoin(session, true);
+          logLeave(analytics.voiceLeave(guild.id, userId, {
+            endedAt: now, reason: 'legacy_reconcile',
+            capMs: analytics.MAX_RECONCILED_VOICE_MS,
+          }), true);
+          closed++;
+        } else {
+          legacyPurged++;
+        }
+      } else if (!open) {
+        legacyPurged++;
+      }
+      deleteLegacy(row);
+    }
+
+    const openRows = db.prepare(
+      `SELECT user_id FROM voice_sessions
+        WHERE guild_id = ? AND ended_at IS NULL`).all(String(guild.id));
+    const openSet = new Set(openRows.map(row => String(row.user_id)));
+
+    for (const [userId, state] of present) {
       if (openSet.has(userId)) {
         continued++;
-        if (!getVoiceSession(guild.id, userId)) {
-          // Analytics session survived but legacy entry did not; reseed
-          // from the analytics start so duration credit stays whole.
-          const row = db.prepare(
-            'SELECT started_at FROM voice_sessions WHERE guild_id = ? AND user_id = ? AND ended_at IS NULL')
-            .get(guild.id, userId);
-          if (row) setVoiceSession(guild.id, userId, Date.parse(row.started_at));
-        }
+        analytics.voiceMove(guild.id, userId, state.channelId);
       } else {
-        analytics.voiceJoin(guild.id, userId, channelId);
-        analytics.logEvent('voice_join', {
-          guildId: guild.id, userId, channelId, meta: { recovered: true },
-        });
-        setVoiceSession(guild.id, userId, Date.now());
+        // Joined while the bot was offline. The true join time is
+        // unknowable, so the session starts at detection time.
+        logJoin(analytics.voiceJoin(guild.id, userId, state.channelId, {
+          startedAt: now,
+        }), true);
         recovered++;
       }
+      // Stream intervals are persisted on the session, so they survive
+      // restarts instead of living in a process-local map.
+      if (state.streaming) analytics.voiceStreamStart(guild.id, userId, { startedAt: now });
+      else analytics.voiceStreamStop(guild.id, userId, { endedAt: now });
     }
-    for (const userId of open) {
-      if (!present.has(userId)) {
-        analytics.voiceLeave(guild.id, userId);
-        deleteVoiceSession(guild.id, userId);
+
+    for (const userId of openSet) {
+      if (present.has(userId)) continue;
+      // Left while the bot was offline: credit the recorded session up
+      // to detection, capped so an abandoned session cannot credit
+      // unbounded time.
+      const session = analytics.voiceLeave(guild.id, userId, {
+        endedAt: now, reason: 'reconcile_absent',
+        capMs: analytics.MAX_RECONCILED_VOICE_MS,
+      });
+      if (session) {
+        logLeave(session, true);
         closed++;
       }
     }
   }
-  if (recovered || continued || closed) {
-    logger.info(`Reconciled voice: ${recovered} recovered, ${continued} continued, ${closed} closed`);
+
+  // Legacy rows for guilds the bot can no longer see cannot be verified
+  // against presence. Purge stale ones; recent ones get one more startup
+  // chance if the guild becomes visible again.
+  const orphanLegacy = db.prepare(
+    `SELECT id, guild_id, value FROM entries WHERE key = 'voice_session'`).all();
+  for (const row of orphanLegacy) {
+    if (knownGuildIds.has(String(row.guild_id))) continue;
+    const startedMs = legacyStartMs(row);
+    if (startedMs === null || now - startedMs > LEGACY_ABSENT_MAX_AGE_MS) {
+      deleteLegacy(row);
+      legacyPurged++;
+    }
   }
-  return { recovered, continued, closed };
+
+  if (recovered || continued || closed || legacyPurged) {
+    logger.info(
+      `Reconciled voice: ${recovered} recovered, ${continued} continued, ` +
+      `${closed} closed, ${legacyPurged} stale legacy purged`);
+  }
+  return { recovered, continued, closed, legacyPurged };
 }
 
 module.exports = { reconcileVoice };

@@ -9,6 +9,7 @@ const db = new DatabaseSync(DB_PATH);
 db.exec(`
   PRAGMA journal_mode = WAL;
   PRAGMA foreign_keys = ON;
+  PRAGMA busy_timeout = 5000;
   CREATE TABLE IF NOT EXISTS entries (
     id         INTEGER PRIMARY KEY,
     key        TEXT NOT NULL,
@@ -33,7 +34,7 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY, ts TEXT NOT NULL, guild_id TEXT NOT NULL,
     user_id TEXT, channel_id TEXT, type TEXT NOT NULL,
-    value INTEGER, target_id TEXT, meta TEXT
+    value INTEGER, target_id TEXT, meta TEXT, event_key TEXT
   );
   CREATE INDEX IF NOT EXISTS idx_events_guild_ts ON events (guild_id, ts);
   CREATE INDEX IF NOT EXISTS idx_events_guild_type ON events (guild_id, type, ts);
@@ -41,7 +42,8 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS voice_sessions (
     id INTEGER PRIMARY KEY, guild_id TEXT NOT NULL, user_id TEXT NOT NULL,
     channel_id TEXT NOT NULL, started_at TEXT NOT NULL, ended_at TEXT,
-    streamed_ms INTEGER NOT NULL DEFAULT 0
+    streamed_ms INTEGER NOT NULL DEFAULT 0, stream_started_at TEXT,
+    end_reason TEXT
   );
   CREATE INDEX IF NOT EXISTS idx_voice_guild_time ON voice_sessions (guild_id, started_at);
   CREATE TABLE IF NOT EXISTS daily_stats (
@@ -50,6 +52,7 @@ db.exec(`
     voice_sessions INTEGER NOT NULL DEFAULT 0,
     reactions_given INTEGER NOT NULL DEFAULT 0,
     reactions_received INTEGER NOT NULL DEFAULT 0,
+    music_ms INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (day, guild_id, user_id)
   );
   CREATE TABLE IF NOT EXISTS birthday_announcements (
@@ -76,6 +79,35 @@ db.exec(`
     value INTEGER NOT NULL, as_of TEXT NOT NULL,
     PRIMARY KEY (guild_id, user_id, metric)
   );
+`);
+
+// --- Idempotent migrations for databases created before these columns /
+// invariants existed. meteion.db remains the default database file.
+function ensureColumn(table, column, definition) {
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all();
+  if (!columns.some(c => c.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
+ensureColumn('events', 'event_key', 'TEXT');
+ensureColumn('voice_sessions', 'stream_started_at', 'TEXT');
+ensureColumn('voice_sessions', 'end_reason', 'TEXT');
+ensureColumn('daily_stats', 'music_ms', 'INTEGER NOT NULL DEFAULT 0');
+db.exec(`
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_events_event_key
+    ON events (event_key) WHERE event_key IS NOT NULL;
+  -- If duplicate open sessions were recorded by competing handlers, keep
+  -- the earliest as the real session and zero-close the duplicates so
+  -- their time is not counted twice.
+  UPDATE voice_sessions
+     SET ended_at = started_at, end_reason = 'duplicate_open'
+   WHERE ended_at IS NULL
+     AND id NOT IN (
+       SELECT MIN(id) FROM voice_sessions
+        WHERE ended_at IS NULL GROUP BY guild_id, user_id
+     );
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_voice_one_open
+    ON voice_sessions (guild_id, user_id) WHERE ended_at IS NULL;
 `);
 
 function encode(value) { return JSON.stringify(value === undefined ? null : value); }

@@ -63,20 +63,9 @@ function upsertEntry(key, guildId, userId, value) {
 }
 
 
-function setVoiceSession(guildId, userId, startTime) {
-  upsertEntry('voice_session', guildId, userId, String(startTime));
-}
-
-function getVoiceSession(guildId, userId) {
-  const entry = getEntriesByKey('voice_session', guildId).find(e => e.userid === String(userId));
-  if (!entry) return null;
-  const startTime = Number(entry.value);
-  return isNaN(startTime) ? null : startTime;
-}
-
-function deleteVoiceSession(guildId, userId) {
-  deleteEntry('voice_session', guildId, userId);
-}
+// Voice sessions live only in voice_sessions (utils/analytics.js). The
+// former entries.voice_session record was a competing source of credited
+// duration and is consumed/deleted by voice reconciliation at startup.
 
 function setAutoRoleSession(userId, guildId, data) {
   upsertEntry('autorole_session', guildId, userId, JSON.stringify(data));
@@ -120,9 +109,6 @@ module.exports = {
   deleteEntry,
   deleteEntryByUser,
   upsertEntry,
-  setVoiceSession,
-  getVoiceSession,
-  deleteVoiceSession,
   setAutoRoleSession,
   getAutoRoleSession,
   deleteAutoRoleSession,
