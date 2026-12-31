@@ -4,7 +4,7 @@ const { SlashCommandBuilder, PermissionFlagsBits, ChannelType, MessageFlags } = 
 const config = require('./config');
 const { createLogger } = require('./logger');
 
-function makeChannelSetting({ name, label, key, description }) {
+function makeChannelSetting({ name, label, key, description, onSet }) {
   const logger = createLogger(`SLASH:${name}`);
   return {
     data: new SlashCommandBuilder()
@@ -52,6 +52,11 @@ function makeChannelSetting({ name, label, key, description }) {
       }
       config.set(configKey, channel.id);
       logger.info(`${label} channel set to #${channel.name} in ${guild.name} by ${interaction.user.tag}`);
+      if (onSet) {
+        Promise.resolve()
+          .then(() => onSet(interaction))
+          .catch(err => logger.error(`${label} onSet hook failed:`, err));
+      }
       return interaction.reply({ content: `✅ ${label} channel set to ${channel}.`, ...ephemeral });
     },
   };

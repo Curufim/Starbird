@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node --test test/analytics.test.js"
+    "test": "node --test test/analytics.test.js test/birthday.test.js"
   },
   "keywords": [],
   "author": "",

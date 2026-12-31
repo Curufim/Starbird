@@ -409,6 +409,9 @@ test('startup reconcile logs ongoing sessions; periodic reconcile does not repea
   });
   assert.equal(
     periodicLines.filter(line => line.includes('Voice session started')).length, 0);
+  // Continued-only reconciliation is steady state: no console line at all.
+  assert.equal(
+    periodicLines.filter(line => line.includes('[VOICE_RECONCILE]')).length, 0);
 });
 
 test('statistics updates coalesce, publish immediately on demand, skip unchanged, back off', async () => {

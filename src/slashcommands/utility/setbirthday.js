@@ -1,6 +1,7 @@
 // src/slashcommands/utility/setbirthday.js
 const { SlashCommandBuilder, MessageFlags } = require('discord.js');
 const { upsertEntry } = require('../../utils/database');
+const { checkBirthdays } = require('../../utils/birthdayChecker');
 const { createLogger } = require('../../utils/logger');
 const logger = createLogger('SLASH:setbirthday');
 
@@ -70,6 +71,9 @@ module.exports = {
         ? `<:Positive:1508838207838486579> Birthday for ${targetUser.tag} set to **${parsed.formatted}**.`
         : `<:Positive:1508838207838486579> Birthday for ${targetUser.tag} updated to **${parsed.formatted}**.`;
       await interaction.reply(msg);
+      // Daily hybrid: a birthday set for today announces immediately.
+      checkBirthdays(interaction.client)
+        .catch(err => logger.error('Birthday check after setbirthday failed:', err));
     } catch (error) {
       logger.error('Setbirthday failed:', error);
       await interaction.reply({ content: '❌ Something went wrong.', flags: [MessageFlags.Ephemeral] });

@@ -196,9 +196,11 @@ function reconcileVoice(client, now = Date.now(), { startup = false } = {}) {
     }
   }
 
-  if (recovered || continued || closed || legacyPurged) {
+  // Continued sessions are the steady state, not an event: stay silent
+  // unless reconciliation actually changed something.
+  if (recovered || closed || legacyPurged) {
     logger.info(
-      `Reconciled voice: ${recovered} recovered, ${continued} continued, ` +
+      `Reconciled voice: ${recovered} recovered, ` +
       `${closed} closed, ${legacyPurged} stale legacy purged`);
   }
   return { recovered, continued, closed, legacyPurged };

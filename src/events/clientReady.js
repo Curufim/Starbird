@@ -1,6 +1,6 @@
 // src/events/clientReady.js
 const { scheduleDaily } = require('../utils/scheduler');
-const { checkBirthdays } = require('../utils/birthdayChecker');
+const { scheduleBirthdayChecks } = require('../utils/birthdayChecker');
 const { cleanChannelPartial, cleanChannelTotal } = require('../utils/channelCleaner');
 const {
   updateStatsEmbed, refreshStatsIfNeeded, OPEN_VOICE_REFRESH_INTERVAL,
@@ -126,10 +126,10 @@ module.exports = {
     checkPolls(client).catch(err => logger.error('Poll check error:', err));
     setInterval(() => checkPolls(client).catch(err => logger.error('Poll check error:', err)), 60_000);
 
-    // Birthday ledger check: at startup, then hourly (idempotent; belated
-    // announcements within 36 hours cover offline periods).
-    checkBirthdays(client).catch(err => logger.error('Birthday check error:', err));
-    setInterval(() => checkBirthdays(client).catch(err => logger.error('Birthday check error:', err)), 3600_000);
+    // Birthday daily hybrid: startup catch-up + daily 00:05
+    // America/Sao_Paulo; config commands trigger immediate checks and
+    // failures retry until the 36-hour belated window closes.
+    scheduleBirthdayChecks(client);
 
     // Channel cleanup at 9:05 UTC
     scheduleDaily(9, 5, async () => {
